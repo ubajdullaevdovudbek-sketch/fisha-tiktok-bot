@@ -192,7 +192,7 @@ class TelegramPhotoPublishTests(unittest.TestCase):
         self.assertTrue(media[1]["supports_streaming"])
         self.assertEqual(
             [entry[0] for entry in post.call_args.kwargs["files"]],
-            ["media0", "media1"],
+            ["photo0", "video1"],
         )
 
     @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
