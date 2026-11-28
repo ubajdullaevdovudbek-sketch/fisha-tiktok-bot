@@ -217,7 +217,7 @@ def publish_photos(paths: list[Path], caption: str, before_send=None,
                 media = []
                 files = []
                 for index, ((path, kind), handle) in enumerate(zip(batch, handles)):
-                    attach_name = f"media{index}"
+                    attach_name = f"{kind}{index}"
                     item = {
                         "type": kind,
                         "media": f"attach://{attach_name}",
