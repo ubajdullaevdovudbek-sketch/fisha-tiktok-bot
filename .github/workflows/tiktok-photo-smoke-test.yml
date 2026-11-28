@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - feature/fast-photo-carousel-no-daily-cap
+      - feature/tiktok-live-photo-motion
     paths:
       - .github/workflows/tiktok-photo-smoke-test.yml
       - scripts/smoke_test_tiktok_photos.py
