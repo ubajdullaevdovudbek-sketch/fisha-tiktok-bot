@@ -14,6 +14,7 @@ on:
     paths:
       - .github/workflows/tiktok-photo-smoke-test.yml
       - scripts/smoke_test_tiktok_photos.py
+      - app/tiktok_photos.py
 
 permissions:
   contents: read
