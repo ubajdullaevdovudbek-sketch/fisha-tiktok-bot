@@ -166,6 +166,42 @@ class TelegramPhotoPublishTests(unittest.TestCase):
         self.assertEqual([item["media"] for item in first], [f"attach://photo{i}" for i in range(10)])
         self.assertEqual([item["media"] for item in second], ["attach://photo0", "attach://photo1"])
 
+    @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
+    def test_single_live_photo_slide_uses_send_video(self, post):
+        with tempfile.TemporaryDirectory() as tmp:
+            photos = self.make_photos(tmp, 1)
+            video = Path(tmp) / "liveclip_001.mp4"
+            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
+            publish_photos(photos, "moving caption", live_videos={1: video})
+        self.assertTrue(post.call_args.args[0].endswith("/sendVideo"))
+        self.assertEqual(post.call_args.kwargs["data"]["caption"], "moving caption")
+        self.assertEqual(post.call_args.kwargs["data"]["supports_streaming"], "true")
+        self.assertIn("video", post.call_args.kwargs["files"])
+
+    @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
+    def test_live_and_static_slides_are_sent_as_mixed_telegram_album(self, post):
+        with tempfile.TemporaryDirectory() as tmp:
+            photos = self.make_photos(tmp, 2)
+            video = Path(tmp) / "liveclip_002.mp4"
+            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
+            publish_photos(photos, "caption", live_videos={2: video})
+        self.assertTrue(post.call_args.args[0].endswith("/sendMediaGroup"))
+        media = json.loads(post.call_args.kwargs["data"]["media"])
+        self.assertEqual([item["type"] for item in media], ["photo", "video"])
+        self.assertEqual(media[0]["caption"], "caption")
+        self.assertTrue(media[1]["supports_streaming"])
+        self.assertEqual(
+            [entry[0] for entry in post.call_args.kwargs["files"]],
+            ["media0", "media1"],
+        )
+
+    @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
+    def test_missing_live_video_falls_back_to_static_photo(self, post):
+        with tempfile.TemporaryDirectory() as tmp:
+            publish_photos(self.make_photos(tmp, 1), "caption", live_videos={})
+        self.assertTrue(post.call_args.args[0].endswith("/sendPhoto"))
+        self.assertIn("photo", post.call_args.kwargs["files"])
+
 
 if __name__ == "__main__":
     unittest.main()
