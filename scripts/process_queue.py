@@ -12,7 +12,13 @@ import yt_dlp
 from app.audio import extract_audio_mp3
 from app.photo_validation import validate_telegram_photo
 from app.queue_runner import process_batch
-from app.tiktok_photos import download_tiktok_photos, find_tiktok_audio_track, is_tiktok_photo_url, resolve_tiktok_url
+from app.tiktok_photos import (
+    download_tiktok_live_photo_videos,
+    download_tiktok_photos,
+    find_tiktok_audio_track,
+    is_tiktok_photo_url,
+    resolve_tiktok_url,
+)
 from scripts.process_audio_queue import process_one as process_audio_for_video
 
 
@@ -143,45 +149,88 @@ def publish_audio_best_effort(video_path: Path, folder: Path, title: str):
 
 
 def publish_photos(paths: list[Path], caption: str, before_send=None,
-                   start_offset: int = 0, before_batch=None, after_batch=None):
+                   start_offset: int = 0, before_batch=None, after_batch=None,
+                   live_videos: dict[int, Path] | None = None):
+    """
+    Publish a Photo Mode carousel in slide order.
+
+    live_videos uses 1-based slide numbers. A slide with a downloaded MP4 is
+    sent as video; every other slide falls back to its original still image.
+    Telegram has no native Live Photo type, so mixed photo/video albums are
+    sent through sendMediaGroup and a single moving slide through sendVideo.
+    """
     if not paths:
         raise RuntimeError("No photos to publish")
     if (start_offset < 0 or start_offset > len(paths) or
             (start_offset != len(paths) and start_offset % 10)):
         raise RuntimeError(f"Invalid saved photo album offset: {start_offset}")
-    # Preflight every image before sending anything, avoiding partial albums
-    # caused by a later file violating Telegram's upload constraints.
-    for path in paths:
-        validate_telegram_photo(path)
 
-    # Telegram media groups contain at most 10 items. A single image is sent
-    # with sendPhoto because sendMediaGroup requires at least two items.
+    live_videos = live_videos or {}
+    # Validate all media before sending anything, avoiding partial albums
+    # caused by a later file violating Telegram's upload constraints.
+    for slide_index, photo_path in enumerate(paths, start=1):
+        video_path = live_videos.get(slide_index)
+        if video_path is None:
+            validate_telegram_photo(photo_path)
+        else:
+            if not video_path.is_file():
+                raise RuntimeError(f"Live Photo video is missing: {video_path.name}")
+            if video_path.stat().st_size > MAX_VIDEO_MB * 1024 * 1024:
+                raise RuntimeError(f"Live Photo video exceeds {MAX_VIDEO_MB} MB: {video_path.name}")
+            with video_path.open("rb") as source:
+                if b"ftyp" not in source.read(64):
+                    raise RuntimeError(f"Live Photo fragment is not a valid MP4: {video_path.name}")
+
+    # Keep checkpoints measured in original slide indices, so existing
+    # uncertain-batch recovery remains compatible with photo-only albums.
     for offset in range(start_offset, len(paths), 10):
-        batch = paths[offset:offset + 10]
-        method = "sendPhoto" if len(batch) == 1 else "sendMediaGroup"
+        batch = []
+        for slide_index in range(offset + 1, min(offset + 11, len(paths) + 1)):
+            video_path = live_videos.get(slide_index)
+            batch.append((video_path or paths[slide_index - 1], "video" if video_path else "photo"))
+
+        method = "sendPhoto" if len(batch) == 1 and batch[0][1] == "photo" else (
+            "sendVideo" if len(batch) == 1 else "sendMediaGroup"
+        )
         if before_send:
             before_send()
         if before_batch:
             before_batch(offset, len(paths))
         with ExitStack() as stack:
-            handles = [stack.enter_context(path.open("rb")) for path in batch]
-            if method == "sendPhoto":
+            handles = [stack.enter_context(path.open("rb")) for path, _kind in batch]
+            if method in {"sendPhoto", "sendVideo"}:
+                path, kind = batch[0]
+                field = "video" if kind == "video" else "photo"
+                data = {"chat_id": CHANNEL_ID, "caption": caption if offset == 0 else ""}
+                if kind == "video":
+                    data["supports_streaming"] = "true"
+                mime = "video/mp4" if kind == "video" else (
+                    mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                )
                 response = requests.post(
-                    f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto",
-                    data={"chat_id": CHANNEL_ID, "caption": caption if offset == 0 else ""},
-                    files={"photo": (batch[0].name, handles[0], mimetypes.guess_type(batch[0].name)[0] or "application/octet-stream")},
+                    f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
+                    data=data,
+                    files={field: (path.name, handles[0], mime)},
                     timeout=300,
                 )
             else:
                 media = []
                 files = []
-                for index, (path, handle) in enumerate(zip(batch, handles)):
-                    attach_name = f"photo{index}"
-                    item = {"type": "photo", "media": f"attach://{attach_name}"}
+                for index, ((path, kind), handle) in enumerate(zip(batch, handles)):
+                    attach_name = f"media{index}"
+                    item = {
+                        "type": kind,
+                        "media": f"attach://{attach_name}",
+                    }
+                    if kind == "video":
+                        item["supports_streaming"] = True
                     if offset == 0 and index == 0 and caption:
                         item["caption"] = caption
                     media.append(item)
-                    files.append((attach_name, (path.name, handle, mimetypes.guess_type(path.name)[0] or "application/octet-stream")))
+                    mime = "video/mp4" if kind == "video" else (
+                        mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+                    )
+                    files.append((attach_name, (path.name, handle, mime)))
                 response = requests.post(
                     f"https://api.telegram.org/bot{BOT_TOKEN}/sendMediaGroup",
                     data={"chat_id": CHANNEL_ID, "media": json.dumps(media, ensure_ascii=False)},
@@ -233,6 +282,12 @@ def process_one() -> bool:
 
                 if is_tiktok_photo_url(resolved_url):
                     photos = download_tiktok_photos(resolved_url, folder)
+                    # A Live Photo slide contains a separate short MP4 in the
+                    # TikTok page metadata. Resolve/download it independently:
+                    # any missing/blocked fragment falls back to its still.
+                    live_videos = download_tiktok_live_photo_videos(
+                        resolved_url, folder, max_mb=MAX_VIDEO_MB
+                    )
                     audio_source_path = find_tiktok_audio_track(folder)
                     audio_media_label = "фотоальбому"
                     saved_offset = int(job.get("album_next_offset") or 0)
@@ -249,8 +304,12 @@ def process_one() -> bool:
                             "/api/photo-progress",
                             {"id": job_id, "next_offset": next_offset},
                         ),
+                        live_videos=live_videos,
                     )
-                    print(f"Published TikTok photo carousel #{job_id} ({len(photos)} images)")
+                    print(
+                        f"Published TikTok photo carousel #{job_id} "
+                        f"({len(photos)} slides, {len(live_videos)} moving)"
+                    )
                     if audio_source_path:
                         audio_task = {"kind": "tiktok_url", "source_url": resolved_url, "title": caption.strip() or f"TikTok photo post {job_id}"}
                         print(f"Found soundtrack for Photo Mode job #{job_id}")
