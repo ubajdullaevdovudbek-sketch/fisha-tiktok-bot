@@ -166,8 +166,9 @@ class TelegramPhotoPublishTests(unittest.TestCase):
         self.assertEqual([item["media"] for item in first], [f"attach://photo{i}" for i in range(10)])
         self.assertEqual([item["media"] for item in second], ["attach://photo0", "attach://photo1"])
 
+    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=False)
     @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
-    def test_single_live_photo_slide_uses_send_video(self, post):
+    def test_single_live_photo_uses_send_video_when_native_constraints_fail(self, post, compatible):
         with tempfile.TemporaryDirectory() as tmp:
             photos = self.make_photos(tmp, 1)
             video = Path(tmp) / "liveclip_001.mp4"
@@ -177,6 +178,52 @@ class TelegramPhotoPublishTests(unittest.TestCase):
         self.assertEqual(post.call_args.kwargs["data"]["caption"], "moving caption")
         self.assertEqual(post.call_args.kwargs["data"]["supports_streaming"], "true")
         self.assertIn("video", post.call_args.kwargs["files"])
+
+    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=True)
+    @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
+    def test_single_compatible_live_photo_uses_native_send_live_photo(self, post, compatible):
+        with tempfile.TemporaryDirectory() as tmp:
+            photos = self.make_photos(tmp, 1)
+            video = Path(tmp) / "liveclip_001.mp4"
+            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
+            publish_photos(photos, "native caption", live_videos={1: video})
+        self.assertTrue(post.call_args.args[0].endswith("/sendLivePhoto"))
+        self.assertEqual(post.call_args.kwargs["data"]["live_photo"], "attach://livevideo")
+        self.assertEqual(post.call_args.kwargs["data"]["photo"], "attach://livephoto")
+        self.assertEqual(post.call_args.kwargs["data"]["caption"], "native caption")
+        self.assertEqual([item[0] for item in post.call_args.kwargs["files"]], ["livevideo", "livephoto"])
+
+    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=True)
+    @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
+    def test_native_live_photo_can_be_part_of_a_mixed_album(self, post, compatible):
+        with tempfile.TemporaryDirectory() as tmp:
+            photos = self.make_photos(tmp, 2)
+            video = Path(tmp) / "liveclip_002.mp4"
+            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
+            publish_photos(photos, "caption", live_videos={2: video})
+        media = json.loads(post.call_args.kwargs["data"]["media"])
+        self.assertEqual([item["type"] for item in media], ["photo", "live_photo"])
+        self.assertEqual(media[1]["media"], "attach://video1")
+        self.assertEqual(media[1]["photo"], "attach://photo1")
+        self.assertEqual(
+            [item[0] for item in post.call_args.kwargs["files"]],
+            ["photo0", "video1", "photo1"],
+        )
+
+    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=True)
+    @patch("scripts.process_queue.requests.post")
+    def test_unsupported_send_live_photo_falls_back_to_send_video(self, post, compatible):
+        rejected = FakeResponse()
+        rejected.json = lambda: {"ok": False, "description": "Method sendLivePhoto not found"}
+        post.side_effect = [rejected, FakeResponse()]
+        with tempfile.TemporaryDirectory() as tmp:
+            photos = self.make_photos(tmp, 1)
+            video = Path(tmp) / "liveclip_001.mp4"
+            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
+            publish_photos(photos, "caption", live_videos={1: video})
+        self.assertEqual(post.call_count, 2)
+        self.assertTrue(post.call_args_list[0].args[0].endswith("/sendLivePhoto"))
+        self.assertTrue(post.call_args_list[1].args[0].endswith("/sendVideo"))
 
     @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
     def test_live_and_static_slides_are_sent_as_mixed_telegram_album(self, post):
