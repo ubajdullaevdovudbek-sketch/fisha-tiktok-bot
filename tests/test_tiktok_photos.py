@@ -179,6 +179,63 @@ class TikTokPhotoTests(unittest.TestCase):
             Path(tmp, "soundtrack.m4a").write_bytes(b"audio")
             self.assertEqual(find_tiktok_audio_track(Path(tmp)).name, "soundtrack.m4a")
 
+    def test_extracts_single_live_photo_from_image_info_payload(self):
+        item = {
+            "images": [{"url_list": ["https://p16-sign.tiktokcdn.com/still.jpg"]}],
+            "image_info": {
+                "live_photo": {
+                    "video": {
+                        "play_addr": {
+                            "url_list": ["https://v26-web.douyinvod.com/live.mp4"]
+                        }
+                    }
+                }
+            },
+        }
+        self.assertEqual(
+            extract_live_photo_video_urls(item),
+            {1: "https://v26-web.douyinvod.com/live.mp4"},
+        )
+
+    def test_extracts_live_photo_clip_type_from_bitrate_list(self):
+        item = {
+            "images": [
+                {},
+                {
+                    "clipType": 5,
+                    "video": {
+                        "bitRateList": [
+                            {"playAddr": [{"src": "https://v26-web.douyinvod.com/slide2.mp4"}]}
+                        ]
+                    },
+                },
+            ]
+        }
+        self.assertEqual(
+            extract_live_photo_video_urls(item),
+            {2: "https://v26-web.douyinvod.com/slide2.mp4"},
+        )
+
+    def test_fetches_live_photo_post_metadata_from_canonical_video_route(self):
+        class PageResponse:
+            text = (
+                '<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" '
+                'type="application/json">{"__DEFAULT_SCOPE__":{"webapp.video-detail":'
+                '{"itemInfo":{"itemStruct":{"imagePost":{"images":[{"video":'
+                '{"playAddr":"https://v16m.tiktokcdn.com/clip.mp4"}}]}}}}}}</script></html>'
+            )
+            def raise_for_status(self):
+                return None
+
+        with patch("app.tiktok_photos.requests.get", return_value=PageResponse()) as get:
+            from app.tiktok_photos import _fetch_tiktok_post_item
+            item = _fetch_tiktok_post_item("https://www.tiktok.com/@u/photo/123?share=1")
+        self.assertIn("/video/123", get.call_args.args[0])
+        self.assertEqual(
+            extract_live_photo_video_urls(item),
+            {1: "https://v16m.tiktokcdn.com/clip.mp4"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
