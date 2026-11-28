@@ -249,6 +249,23 @@ class TelegramPhotoPublishTests(unittest.TestCase):
         self.assertTrue(post.call_args.args[0].endswith("/sendPhoto"))
         self.assertIn("photo", [item[0] for item in post.call_args.kwargs["files"]])
 
+    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=True)
+    @patch("scripts.process_queue.requests.post")
+    def test_unsupported_live_photo_album_falls_back_to_video_and_photo_group(self, post, compatible):
+        rejected = FakeResponse()
+        rejected.json = lambda: {"ok": False, "description": "Unsupported live_photo media type"}
+        post.side_effect = [rejected, FakeResponse()]
+        with tempfile.TemporaryDirectory() as tmp:
+            photos = self.make_photos(tmp, 2)
+            video = Path(tmp) / "liveclip_002.mp4"
+            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
+            publish_photos(photos, "caption", live_videos={2: video})
+        self.assertEqual(post.call_count, 2)
+        first_media = json.loads(post.call_args_list[0].kwargs["data"]["media"])
+        fallback_media = json.loads(post.call_args_list[1].kwargs["data"]["media"])
+        self.assertEqual(first_media[1]["type"], "live_photo")
+        self.assertEqual([item["type"] for item in fallback_media], ["photo", "video"])
+
 
 if __name__ == "__main__":
     unittest.main()
