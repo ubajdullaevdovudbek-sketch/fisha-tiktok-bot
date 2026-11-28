@@ -28,6 +28,7 @@ VIDEO_URL_KEYS = {
 VIDEO_CDN_SUFFIXES = (
     ".tiktok.com", ".tiktokcdn.com", ".tiktokv.com",
     ".byteoversea.com", ".ibytedtos.com", ".muscdn.com",
+    ".douyinvod.com", ".douyin.com", ".douyinpic.com",
 )
 
 
@@ -150,7 +151,15 @@ def _fetch_tiktok_post_item(url: str) -> dict:
         item = detail.get("itemInfo", {}).get("itemStruct", {})
     except (TypeError, ValueError, AttributeError) as exc:
         raise TikTokPhotoDownloadError(f"Could not parse TikTok post metadata: {exc}") from exc
-    if not isinstance(item, dict) or not isinstance(item.get("imagePost"), dict):
+    has_photo_list = (
+        isinstance(item, dict)
+        and (
+            isinstance(item.get("imagePost"), dict)
+            or isinstance(item.get("images"), list)
+            or isinstance(item.get("image_info"), dict)
+        )
+    )
+    if not has_photo_list:
         raise TikTokPhotoDownloadError("TikTok post metadata contains no Photo Mode image list")
     return item
 
@@ -192,19 +201,22 @@ def _video_url_from_payload(value) -> str | None:
 
 
 def extract_live_photo_video_urls(post_item: dict) -> dict[int, str]:
-    """Return 1-based slide index -> video URL for TikTok Live Photo slides."""
+    """
+    Return 1-based slide index -> video URL for Live Photo slides.
+
+    TikTok/Douyin have used several response shapes over time:
+    imagePost.images[].video, images[].video with clipType/livePhotoType
+    markers, and image_info.live_photo.video for single-image Live Photos.
+    """
     image_post = post_item.get("imagePost") or {}
-    images = image_post.get("images") or []
+    images = image_post.get("images") or post_item.get("images") or []
     result = {}
     if not isinstance(images, list):
-        return result
+        images = []
 
     for index, image in enumerate(images, start=1):
         if not isinstance(image, dict):
             continue
-        # TikTok's Live Photo payload is attached to each image. Keep the
-        # lookup scoped to video-related objects so image URLs are never
-        # mistaken for moving media.
         video_payload = None
         for key in ("video", "livePhoto", "live_photo", "videoInfo", "video_info"):
             candidate = image.get(key)
@@ -216,8 +228,27 @@ def extract_live_photo_video_urls(post_item: dict) -> dict[int, str]:
         video_url = _video_url_from_payload(video_payload)
         if video_url:
             result[index] = video_url
-    return result
 
+    # Single-image Live Photo payload used by some TikTok/Douyin responses.
+    image_info = post_item.get("image_info") or post_item.get("imageInfo") or {}
+    if isinstance(image_info, dict):
+        live_payload = image_info.get("live_photo") or image_info.get("livePhoto")
+        if live_payload:
+            if isinstance(live_payload, dict):
+                video_payload = live_payload.get("video") or live_payload
+                raw_index = live_payload.get("index", 0)
+            else:
+                video_payload = image_info.get("video") or post_item.get("video")
+                raw_index = 0
+            try:
+                index = int(raw_index) + 1
+            except (TypeError, ValueError):
+                index = 1
+            video_url = _video_url_from_payload(video_payload)
+            if video_url:
+                result.setdefault(max(1, index), video_url)
+
+    return result
 
 def _download_live_video(url: str, destination: Path, max_mb: int) -> Path:
     max_bytes = max_mb * 1024 * 1024
