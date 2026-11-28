@@ -9,7 +9,7 @@ Personal Telegram bot for collecting TikTok links or uploaded videos and automat
 - Download public TikTok videos with `yt-dlp` (watermarks are retained).
 - Extract available metadata; never invent unavailable author/comment data.
 - Automatically queue incoming links/files for channel publishing; the hosted mode does not require a manual approval step.
-- Handle TikTok Photo Mode carousels in slide order (up to 10 items per Telegram media group). Live Photo slides are resolved to their MP4 motion fragments and sent as Telegram videos; slides without a downloadable video safely fall back to ordinary photos.
+- Handle TikTok Photo Mode carousels in slide order (up to 10 items per Telegram media group). Live Photo slides are resolved to their MP4 motion fragments and sent with Telegram's native `sendLivePhoto` method when the clip is no longer than 10 seconds and 10 MB. Longer/larger clips are sent with `sendVideo`; slides without a downloadable video safely fall back to ordinary photos.
 - Automatically request a `publish.yml` run on `main` whenever a new TikTok link is accepted, when the Worker secret `GITHUB_ACTIONS_TOKEN` is configured. Add an owner-only **Опубликовать сейчас** button to prioritize that exact job and request another run on demand. Without the token, both paths safely fall back to the next scheduled runner.
 - `/publish` still prioritizes the oldest queued item; without a dispatch token it waits for the next scheduled run.
 - Publish captions with source attribution.
