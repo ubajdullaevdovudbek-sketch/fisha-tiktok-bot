@@ -27,7 +27,8 @@ VIDEO_URL_KEYS = {
 }
 VIDEO_CDN_SUFFIXES = (
     ".tiktok.com", ".tiktokcdn.com", ".tiktokv.com",
-    ".byteoversea.com", ".ibytedtos.com", ".muscdn.com",
+    ".byteoversea.com", ".ibytedtos.com", ".muscdn.com", ".bytecdn.cn",
+    ".tiktokcdn-us.com", ".tiktokcdn-eu.com", ".tiktokcdn-in.com",
     ".douyinvod.com", ".douyin.com", ".douyinpic.com",
 )
 
