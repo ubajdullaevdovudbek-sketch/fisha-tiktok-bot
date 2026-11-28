@@ -239,6 +239,7 @@ def publish_photos(paths: list[Path], caption: str, before_send=None,
         raise RuntimeError(f"Invalid saved photo album offset: {start_offset}")
 
     live_videos = live_videos or {}
+    native_live_photo_slides = set()
     # Preflight every file before sending anything, avoiding partial albums
     # caused by a later file violating Telegram's upload constraints.
     for slide_index, photo_path in enumerate(paths, start=1):
@@ -257,6 +258,7 @@ def publish_photos(paths: list[Path], caption: str, before_send=None,
         # It is not required for the sendVideo fallback.
         if _is_native_live_photo_compatible(video_path):
             validate_telegram_photo(photo_path)
+            native_live_photo_slides.add(slide_index)
 
     # Checkpoints remain measured in original slide indices, preserving the
     # existing /api/photo-batch-start and /api/photo-progress recovery model.
@@ -267,7 +269,7 @@ def publish_photos(paths: list[Path], caption: str, before_send=None,
             video_path = live_videos.get(slide_index)
             if video_path is None:
                 kind = "photo"
-            elif _is_native_live_photo_compatible(video_path):
+            elif slide_index in native_live_photo_slides:
                 kind = "live_photo"
             else:
                 kind = "video"
@@ -290,23 +292,42 @@ def publish_photos(paths: list[Path], caption: str, before_send=None,
                 with ExitStack() as stack:
                     video_handle = stack.enter_context(video_path.open("rb"))
                     photo_handle = stack.enter_context(photo_path.open("rb"))
-                    _telegram_post(
-                        "sendLivePhoto",
-                        {
-                            "chat_id": CHANNEL_ID,
-                            "caption": caption if offset == 0 else "",
-                            "live_photo": "attach://livevideo",
-                            "photo": "attach://livephoto",
-                        },
-                        [
-                            ("livevideo", (video_path.name, video_handle, "video/mp4")),
-                            ("livephoto", (
-                                photo_path.name,
-                                photo_handle,
-                                mimetypes.guess_type(photo_path.name)[0] or "application/octet-stream",
-                            )),
-                        ],
-                    )
+                    try:
+                        _telegram_post(
+                            "sendLivePhoto",
+                            {
+                                "chat_id": CHANNEL_ID,
+                                "caption": caption if offset == 0 else "",
+                                "live_photo": "attach://livevideo",
+                                "photo": "attach://livephoto",
+                            },
+                            [
+                                ("livevideo", (video_path.name, video_handle, "video/mp4")),
+                                ("livephoto", (
+                                    photo_path.name,
+                                    photo_handle,
+                                    mimetypes.guess_type(photo_path.name)[0] or "application/octet-stream",
+                                )),
+                            ],
+                        )
+                    except RuntimeError as exc:
+                        lowered = str(exc).lower()
+                        if not any(token in lowered for token in (
+                            "live_photo", "live photo", "unsupported", "unknown method", "not found"
+                        )):
+                            raise
+                        # A Telegram server without the newer Live Photo
+                        # method still receives the moving fragment as video.
+                        with video_path.open("rb") as fallback_video:
+                            _telegram_post(
+                                "sendVideo",
+                                {
+                                    "chat_id": CHANNEL_ID,
+                                    "caption": caption if offset == 0 else "",
+                                    "supports_streaming": "true",
+                                },
+                                [("video", (video_path.name, fallback_video, "video/mp4"))],
+                            )
             elif kind == "video":
                 with video_path.open("rb") as video_handle:
                     _telegram_post(
