@@ -1,7 +1,12 @@
 import sys
 from pathlib import Path
 
-from app.tiktok_photos import download_tiktok_photos, is_tiktok_photo_url, resolve_tiktok_url
+from app.tiktok_photos import (
+    download_tiktok_live_photo_videos,
+    download_tiktok_photos,
+    is_tiktok_photo_url,
+    resolve_tiktok_url,
+)
 from app.photo_validation import validate_telegram_photo
 
 
@@ -17,9 +22,11 @@ def main() -> int:
 
     output_dir = Path("smoke-test-output")
     photos = download_tiktok_photos(resolved_url, output_dir)
+    live_videos = download_tiktok_live_photo_videos(resolved_url, output_dir)
 
     print(f"Resolved URL: {resolved_url}")
     print(f"Downloaded photos: {len(photos)}")
+    print(f"Downloaded Live Photo video fragments: {len(live_videos)}")
     for index, photo in enumerate(photos, start=1):
         size = photo.stat().st_size
         try:
