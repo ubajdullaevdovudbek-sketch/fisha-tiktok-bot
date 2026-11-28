@@ -166,80 +166,42 @@ class TelegramPhotoPublishTests(unittest.TestCase):
         self.assertEqual([item["media"] for item in first], [f"attach://photo{i}" for i in range(10)])
         self.assertEqual([item["media"] for item in second], ["attach://photo0", "attach://photo1"])
 
-    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=False)
     @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
-    def test_single_live_photo_uses_send_video_when_native_constraints_fail(self, post, compatible):
+    def test_single_live_photo_is_sent_as_playable_video(self, post):
         with tempfile.TemporaryDirectory() as tmp:
             photos = self.make_photos(tmp, 1)
             video = Path(tmp) / "liveclip_001.mp4"
-            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
+            video.write_bytes(b"\x00\x00\x00\x18ftypisom0000")
             publish_photos(photos, "moving caption", live_videos={1: video})
         self.assertTrue(post.call_args.args[0].endswith("/sendVideo"))
         self.assertEqual(post.call_args.kwargs["data"]["caption"], "moving caption")
         self.assertEqual(post.call_args.kwargs["data"]["supports_streaming"], "true")
-        self.assertIn("video", [item[0] for item in post.call_args.kwargs["files"]])
-
-    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=True)
-    @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
-    def test_single_compatible_live_photo_uses_native_send_live_photo(self, post, compatible):
-        with tempfile.TemporaryDirectory() as tmp:
-            photos = self.make_photos(tmp, 1)
-            video = Path(tmp) / "liveclip_001.mp4"
-            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
-            publish_photos(photos, "native caption", live_videos={1: video})
-        self.assertTrue(post.call_args.args[0].endswith("/sendLivePhoto"))
-        self.assertEqual(post.call_args.kwargs["data"]["live_photo"], "attach://livevideo")
-        self.assertEqual(post.call_args.kwargs["data"]["photo"], "attach://livephoto")
-        self.assertEqual(post.call_args.kwargs["data"]["caption"], "native caption")
-        self.assertEqual([item[0] for item in post.call_args.kwargs["files"]], ["livevideo", "livephoto"])
-
-    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=True)
-    @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
-    def test_native_live_photo_can_be_part_of_a_mixed_album(self, post, compatible):
-        with tempfile.TemporaryDirectory() as tmp:
-            photos = self.make_photos(tmp, 2)
-            video = Path(tmp) / "liveclip_002.mp4"
-            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
-            publish_photos(photos, "caption", live_videos={2: video})
-        media = json.loads(post.call_args.kwargs["data"]["media"])
-        self.assertEqual([item["type"] for item in media], ["photo", "live_photo"])
-        self.assertEqual(media[1]["media"], "attach://video1")
-        self.assertEqual(media[1]["photo"], "attach://photo1")
-        self.assertEqual(
-            [item[0] for item in post.call_args.kwargs["files"]],
-            ["photo0", "video1", "photo1"],
-        )
-
-    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=True)
-    @patch("scripts.process_queue.requests.post")
-    def test_unsupported_send_live_photo_falls_back_to_send_video(self, post, compatible):
-        rejected = FakeResponse()
-        rejected.json = lambda: {"ok": False, "description": "Method sendLivePhoto not found"}
-        post.side_effect = [rejected, FakeResponse()]
-        with tempfile.TemporaryDirectory() as tmp:
-            photos = self.make_photos(tmp, 1)
-            video = Path(tmp) / "liveclip_001.mp4"
-            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
-            publish_photos(photos, "caption", live_videos={1: video})
-        self.assertEqual(post.call_count, 2)
-        self.assertTrue(post.call_args_list[0].args[0].endswith("/sendLivePhoto"))
-        self.assertTrue(post.call_args_list[1].args[0].endswith("/sendVideo"))
+        self.assertEqual([item[0] for item in post.call_args.kwargs["files"]], ["video"])
 
     @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
-    def test_live_and_static_slides_are_sent_as_mixed_telegram_album(self, post):
+    def test_mixed_album_keeps_static_and_motion_slides_in_original_order(self, post):
         with tempfile.TemporaryDirectory() as tmp:
-            photos = self.make_photos(tmp, 2)
-            video = Path(tmp) / "liveclip_002.mp4"
-            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
-            publish_photos(photos, "caption", live_videos={2: video})
+            photos = self.make_photos(tmp, 4)
+            video2 = Path(tmp) / "liveclip_002.mp4"
+            video3 = Path(tmp) / "liveclip_003.mp4"
+            video2.write_bytes(b"\x00\x00\x00\x18ftypisom0000")
+            video3.write_bytes(b"\x00\x00\x00\x18ftypisom0000")
+            publish_photos(
+                photos,
+                "four-slide caption",
+                live_videos={2: video2, 3: video3},
+            )
         self.assertTrue(post.call_args.args[0].endswith("/sendMediaGroup"))
         media = json.loads(post.call_args.kwargs["data"]["media"])
-        self.assertEqual([item["type"] for item in media], ["photo", "video"])
-        self.assertEqual(media[0]["caption"], "caption")
-        self.assertTrue(media[1]["supports_streaming"])
+        self.assertEqual([item["type"] for item in media], ["photo", "video", "video", "photo"])
         self.assertEqual(
-            [entry[0] for entry in post.call_args.kwargs["files"]],
-            ["photo0", "video1"],
+            [item["media"] for item in media],
+            ["attach://photo0", "attach://video1", "attach://video2", "attach://photo3"],
+        )
+        self.assertEqual(media[0]["caption"], "four-slide caption")
+        self.assertEqual(
+            [item[0] for item in post.call_args.kwargs["files"]],
+            ["photo0", "video1", "video2", "photo3"],
         )
 
     @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
@@ -247,24 +209,42 @@ class TelegramPhotoPublishTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             publish_photos(self.make_photos(tmp, 1), "caption", live_videos={})
         self.assertTrue(post.call_args.args[0].endswith("/sendPhoto"))
-        self.assertIn("photo", [item[0] for item in post.call_args.kwargs["files"]])
+        self.assertEqual([item[0] for item in post.call_args.kwargs["files"]], ["photo"])
 
-    @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=True)
     @patch("scripts.process_queue.requests.post")
-    def test_unsupported_live_photo_album_falls_back_to_video_and_photo_group(self, post, compatible):
+    def test_rejected_mixed_group_falls_back_to_sequential_ordered_posts(self, post):
         rejected = FakeResponse()
-        rejected.json = lambda: {"ok": False, "description": "Unsupported live_photo media type"}
-        post.side_effect = [rejected, FakeResponse()]
+        rejected.json = lambda: {
+            "ok": False,
+            "description": "Bad Request: mixed media group is unsupported",
+        }
+        post.side_effect = [rejected] + [FakeResponse() for _ in range(4)]
         with tempfile.TemporaryDirectory() as tmp:
-            photos = self.make_photos(tmp, 2)
-            video = Path(tmp) / "liveclip_002.mp4"
-            video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom0000")
-            publish_photos(photos, "caption", live_videos={2: video})
-        self.assertEqual(post.call_count, 2)
-        first_media = json.loads(post.call_args_list[0].kwargs["data"]["media"])
-        fallback_media = json.loads(post.call_args_list[1].kwargs["data"]["media"])
-        self.assertEqual(first_media[1]["type"], "live_photo")
-        self.assertEqual([item["type"] for item in fallback_media], ["photo", "video"])
+            photos = self.make_photos(tmp, 4)
+            video2 = Path(tmp) / "liveclip_002.mp4"
+            video3 = Path(tmp) / "liveclip_003.mp4"
+            video2.write_bytes(b"\x00\x00\x00\x18ftypisom0000")
+            video3.write_bytes(b"\x00\x00\x00\x18ftypisom0000")
+            publish_photos(
+                photos,
+                "fallback caption",
+                live_videos={2: video2, 3: video3},
+            )
+
+        urls = [call.args[0].rsplit("/", 1)[-1] for call in post.call_args_list]
+        self.assertEqual(
+            urls,
+            ["sendMediaGroup", "sendPhoto", "sendVideo", "sendVideo", "sendPhoto"],
+        )
+        self.assertEqual(
+            [call.kwargs["data"]["caption"] for call in post.call_args_list[1:]],
+            ["fallback caption", "", "", ""],
+        )
+        self.assertEqual(
+            [call.kwargs["files"][0][0] for call in post.call_args_list[1:]],
+            ["photo", "video", "video", "photo"],
+        )
+
 
 
 if __name__ == "__main__":
