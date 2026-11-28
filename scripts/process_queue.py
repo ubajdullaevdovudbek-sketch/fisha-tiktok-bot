@@ -217,7 +217,8 @@ def publish_photos(paths: list[Path], caption: str, before_send=None,
     """
     if not paths:
         raise RuntimeError("No photos to publish")
-    if start_offset < 0 or start_offset > len(paths):
+    if (start_offset < 0 or start_offset > len(paths) or
+            (start_offset != len(paths) and start_offset % 10)):
         raise RuntimeError(f"Invalid saved photo album offset: {start_offset}")
 
     live_videos = live_videos or {}
