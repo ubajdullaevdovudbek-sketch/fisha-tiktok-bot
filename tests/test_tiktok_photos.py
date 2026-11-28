@@ -4,7 +4,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app.tiktok_photos import is_tiktok_photo_url, download_tiktok_photos, find_tiktok_audio_track
+from app.tiktok_photos import (
+    download_tiktok_live_photo_videos,
+    download_tiktok_photos,
+    extract_live_photo_video_urls,
+    find_tiktok_audio_track,
+    is_tiktok_photo_url,
+)
 
 
 class TikTokPhotoTests(unittest.TestCase):
@@ -120,6 +126,58 @@ class TikTokPhotoTests(unittest.TestCase):
             with patch("app.tiktok_photos.subprocess.run", return_value=Result()):
                 with self.assertRaisesRegex(RuntimeError, "no images"):
                     download_tiktok_photos("https://www.tiktok.com/@u/photo/1", Path(tmp))
+
+    def test_extracts_video_url_from_live_photo_slide_and_ignores_static_slides(self):
+        item = {
+            "imagePost": {
+                "images": [
+                    {"imageURL": {"urlList": ["https://p16-sign.tiktokcdn.com/photo.jpg"]},
+                     "video": {"playAddr": {"urlList": ["https://v16m.tiktokcdn.com/live.mp4"]}}},
+                    {"imageURL": {"urlList": ["https://p16-sign.tiktokcdn.com/still.jpg"]}},
+                ]
+            }
+        }
+        self.assertEqual(
+            extract_live_photo_video_urls(item),
+            {1: "https://v16m.tiktokcdn.com/live.mp4"},
+        )
+
+    def test_live_photo_video_extractor_ignores_non_tiktok_urls(self):
+        item = {"imagePost": {"images": [{"video": {"playAddr": "https://example.com/not-video.mp4"}}]}}
+        self.assertEqual(extract_live_photo_video_urls(item), {})
+
+    def test_download_live_photo_video_map_keeps_slide_indices(self):
+        item = {
+            "imagePost": {
+                "images": [
+                    {"video": {"playAddr": {"urlList": ["https://v16m.tiktokcdn.com/one.mp4"]}}},
+                    {},
+                    {"video": {"play_addr": {"url_list": ["https://v16m.tiktokcdn.com/three.mp4"]}}},
+                ]
+            }
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("app.tiktok_photos._fetch_tiktok_post_item", return_value=item), \
+                 patch("app.tiktok_photos._download_live_video", side_effect=lambda url, path, max_mb: path):
+                result = download_tiktok_live_photo_videos(
+                    "https://www.tiktok.com/@u/photo/123", Path(tmp)
+                )
+        self.assertEqual(list(result), [1, 3])
+        self.assertEqual(result[3].name, "liveclip_003.mp4")
+
+    def test_live_photo_metadata_failure_returns_empty_map_for_static_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("app.tiktok_photos._fetch_tiktok_post_item", side_effect=RuntimeError("blocked")):
+                result = download_tiktok_live_photo_videos(
+                    "https://www.tiktok.com/@u/photo/123", Path(tmp)
+                )
+        self.assertEqual(result, {})
+
+    def test_live_photo_clips_are_not_mistaken_for_soundtrack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "liveclip_001.mp4").write_bytes(b"video")
+            Path(tmp, "soundtrack.m4a").write_bytes(b"audio")
+            self.assertEqual(find_tiktok_audio_track(Path(tmp)).name, "soundtrack.m4a")
 
 
 if __name__ == "__main__":
