@@ -177,7 +177,7 @@ class TelegramPhotoPublishTests(unittest.TestCase):
         self.assertTrue(post.call_args.args[0].endswith("/sendVideo"))
         self.assertEqual(post.call_args.kwargs["data"]["caption"], "moving caption")
         self.assertEqual(post.call_args.kwargs["data"]["supports_streaming"], "true")
-        self.assertIn("video", post.call_args.kwargs["files"])
+        self.assertIn("video", [item[0] for item in post.call_args.kwargs["files"]])
 
     @patch("scripts.process_queue._is_native_live_photo_compatible", return_value=True)
     @patch("scripts.process_queue.requests.post", return_value=FakeResponse())
@@ -247,7 +247,7 @@ class TelegramPhotoPublishTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             publish_photos(self.make_photos(tmp, 1), "caption", live_videos={})
         self.assertTrue(post.call_args.args[0].endswith("/sendPhoto"))
-        self.assertIn("photo", post.call_args.kwargs["files"])
+        self.assertIn("photo", [item[0] for item in post.call_args.kwargs["files"]])
 
 
 if __name__ == "__main__":
