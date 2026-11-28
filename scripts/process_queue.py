@@ -1,6 +1,7 @@
 import json
 import mimetypes
 import os
+import subprocess
 import tempfile
 from contextlib import ExitStack
 from pathlib import Path
@@ -148,16 +149,88 @@ def publish_audio_best_effort(video_path: Path, folder: Path, title: str):
         print(f"Audio extraction/publication skipped; video is already published: {exc}")
 
 
+def _is_native_live_photo_compatible(video_path: Path) -> bool:
+    """Telegram native Live Photo accepts an MP4 fragment up to 10 seconds/10 MB."""
+    if video_path.stat().st_size > 10 * 1024 * 1024:
+        return False
+    try:
+        probe = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(video_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        duration = float(probe.stdout.strip()) if probe.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return False
+    return duration is not None and 0 < duration <= 10
+
+
+def _telegram_post(method: str, data: dict, files: list[tuple]):
+    response = requests.post(
+        f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
+        data=data,
+        files=files,
+        timeout=300,
+    )
+    try:
+        result = response.json()
+    except ValueError:
+        response.raise_for_status()
+        raise RuntimeError(f"Telegram API {method} returned a non-JSON response")
+    if not result.get("ok"):
+        raise RuntimeError(result.get("description", f"Telegram API {method} failed"))
+    response.raise_for_status()
+    return result
+
+
+def _send_legacy_video_or_photo_group(batch, caption: str, offset: int):
+    """Compatibility fallback: publish Live Photo clips as ordinary videos."""
+    media = []
+    files = []
+    for index, (photo_path, video_path, kind) in enumerate(batch):
+        if kind == "live_photo":
+            kind = "video"
+        if kind == "video":
+            attach_name = f"video{index}"
+            item = {"type": "video", "media": f"attach://{attach_name}", "supports_streaming": True}
+            mime = "video/mp4"
+            path = video_path
+        else:
+            attach_name = f"photo{index}"
+            item = {"type": "photo", "media": f"attach://{attach_name}"}
+            mime = mimetypes.guess_type(photo_path.name)[0] or "application/octet-stream"
+            path = photo_path
+        if offset == 0 and index == 0 and caption:
+            item["caption"] = caption
+        media.append(item)
+        files.append((attach_name, (path.name, path.open("rb"), mime)))
+    try:
+        return _telegram_post(
+            "sendMediaGroup",
+            {"chat_id": CHANNEL_ID, "media": json.dumps(media, ensure_ascii=False)},
+            files,
+        )
+    finally:
+        for _name, (_filename, handle, _mime) in files:
+            handle.close()
+
+
 def publish_photos(paths: list[Path], caption: str, before_send=None,
                    start_offset: int = 0, before_batch=None, after_batch=None,
                    live_videos: dict[int, Path] | None = None):
     """
     Publish a Photo Mode carousel in slide order.
 
-    live_videos uses 1-based slide numbers. A slide with a downloaded MP4 is
-    sent as video; every other slide falls back to its original still image.
-    Telegram has no native Live Photo type, so mixed photo/video albums are
-    sent through sendMediaGroup and a single moving slide through sendVideo.
+    live_videos uses 1-based slide numbers. Compatible fragments are sent as
+    native Telegram Live Photos (still + MP4); other fragments are sent as
+    ordinary videos. Missing fragments fall back to the original still image.
     """
     if not paths:
         raise RuntimeError("No photos to publish")
@@ -166,81 +239,161 @@ def publish_photos(paths: list[Path], caption: str, before_send=None,
         raise RuntimeError(f"Invalid saved photo album offset: {start_offset}")
 
     live_videos = live_videos or {}
-    # Validate all media before sending anything, avoiding partial albums
+    # Preflight every file before sending anything, avoiding partial albums
     # caused by a later file violating Telegram's upload constraints.
     for slide_index, photo_path in enumerate(paths, start=1):
         video_path = live_videos.get(slide_index)
         if video_path is None:
             validate_telegram_photo(photo_path)
-        else:
-            if not video_path.is_file():
-                raise RuntimeError(f"Live Photo video is missing: {video_path.name}")
-            if video_path.stat().st_size > MAX_VIDEO_MB * 1024 * 1024:
-                raise RuntimeError(f"Live Photo video exceeds {MAX_VIDEO_MB} MB: {video_path.name}")
-            with video_path.open("rb") as source:
-                if b"ftyp" not in source.read(64):
-                    raise RuntimeError(f"Live Photo fragment is not a valid MP4: {video_path.name}")
+            continue
+        if not video_path.is_file():
+            raise RuntimeError(f"Live Photo video is missing: {video_path.name}")
+        if video_path.stat().st_size > MAX_VIDEO_MB * 1024 * 1024:
+            raise RuntimeError(f"Live Photo video exceeds {MAX_VIDEO_MB} MB: {video_path.name}")
+        with video_path.open("rb") as source:
+            if b"ftyp" not in source.read(64):
+                raise RuntimeError(f"Live Photo fragment is not a valid MP4: {video_path.name}")
+        # The static image is part of the native Telegram Live Photo pair.
+        # It is not required for the sendVideo fallback.
+        if _is_native_live_photo_compatible(video_path):
+            validate_telegram_photo(photo_path)
 
-    # Keep checkpoints measured in original slide indices, so existing
-    # uncertain-batch recovery remains compatible with photo-only albums.
+    # Checkpoints remain measured in original slide indices, preserving the
+    # existing /api/photo-batch-start and /api/photo-progress recovery model.
     for offset in range(start_offset, len(paths), 10):
         batch = []
         for slide_index in range(offset + 1, min(offset + 11, len(paths) + 1)):
+            photo_path = paths[slide_index - 1]
             video_path = live_videos.get(slide_index)
-            batch.append((video_path or paths[slide_index - 1], "video" if video_path else "photo"))
+            if video_path is None:
+                kind = "photo"
+            elif _is_native_live_photo_compatible(video_path):
+                kind = "live_photo"
+            else:
+                kind = "video"
+            batch.append((photo_path, video_path, kind))
 
-        method = "sendPhoto" if len(batch) == 1 and batch[0][1] == "photo" else (
-            "sendVideo" if len(batch) == 1 else "sendMediaGroup"
+        method = (
+            "sendLivePhoto" if len(batch) == 1 and batch[0][2] == "live_photo"
+            else "sendVideo" if len(batch) == 1 and batch[0][2] == "video"
+            else "sendPhoto" if len(batch) == 1
+            else "sendMediaGroup"
         )
         if before_send:
             before_send()
         if before_batch:
             before_batch(offset, len(paths))
-        with ExitStack() as stack:
-            handles = [stack.enter_context(path.open("rb")) for path, _kind in batch]
-            if method in {"sendPhoto", "sendVideo"}:
-                path, kind = batch[0]
-                field = "video" if kind == "video" else "photo"
-                data = {"chat_id": CHANNEL_ID, "caption": caption if offset == 0 else ""}
-                if kind == "video":
-                    data["supports_streaming"] = "true"
-                mime = "video/mp4" if kind == "video" else (
-                    mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-                )
-                response = requests.post(
-                    f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
-                    data=data,
-                    files={field: (path.name, handles[0], mime)},
-                    timeout=300,
-                )
+
+        if len(batch) == 1:
+            photo_path, video_path, kind = batch[0]
+            if kind == "live_photo":
+                with ExitStack() as stack:
+                    video_handle = stack.enter_context(video_path.open("rb"))
+                    photo_handle = stack.enter_context(photo_path.open("rb"))
+                    _telegram_post(
+                        "sendLivePhoto",
+                        {
+                            "chat_id": CHANNEL_ID,
+                            "caption": caption if offset == 0 else "",
+                            "live_photo": "attach://livevideo",
+                            "photo": "attach://livephoto",
+                        },
+                        [
+                            ("livevideo", (video_path.name, video_handle, "video/mp4")),
+                            ("livephoto", (
+                                photo_path.name,
+                                photo_handle,
+                                mimetypes.guess_type(photo_path.name)[0] or "application/octet-stream",
+                            )),
+                        ],
+                    )
+            elif kind == "video":
+                with video_path.open("rb") as video_handle:
+                    _telegram_post(
+                        "sendVideo",
+                        {
+                            "chat_id": CHANNEL_ID,
+                            "caption": caption if offset == 0 else "",
+                            "supports_streaming": "true",
+                        },
+                        [("video", (video_path.name, video_handle, "video/mp4"))],
+                    )
             else:
-                media = []
-                files = []
-                for index, ((path, kind), handle) in enumerate(zip(batch, handles)):
-                    attach_name = f"{kind}{index}"
-                    item = {
-                        "type": kind,
-                        "media": f"attach://{attach_name}",
-                    }
-                    if kind == "video":
-                        item["supports_streaming"] = True
+                with photo_path.open("rb") as photo_handle:
+                    _telegram_post(
+                        "sendPhoto",
+                        {"chat_id": CHANNEL_ID, "caption": caption if offset == 0 else ""},
+                        [("photo", (
+                            photo_path.name,
+                            photo_handle,
+                            mimetypes.guess_type(photo_path.name)[0] or "application/octet-stream",
+                        ))],
+                    )
+        else:
+            media = []
+            files = []
+            with ExitStack() as stack:
+                for index, (photo_path, video_path, kind) in enumerate(batch):
+                    if kind == "live_photo":
+                        video_name = f"video{index}"
+                        photo_name = f"photo{index}"
+                        item = {
+                            "type": "live_photo",
+                            "media": f"attach://{video_name}",
+                            "photo": f"attach://{photo_name}",
+                        }
+                        video_handle = stack.enter_context(video_path.open("rb"))
+                        photo_handle = stack.enter_context(photo_path.open("rb"))
+                        files.append((video_name, (video_path.name, video_handle, "video/mp4")))
+                        files.append((photo_name, (
+                            photo_path.name,
+                            photo_handle,
+                            mimetypes.guess_type(photo_path.name)[0] or "application/octet-stream",
+                        )))
+                    elif kind == "video":
+                        video_name = f"video{index}"
+                        item = {
+                            "type": "video",
+                            "media": f"attach://{video_name}",
+                            "supports_streaming": True,
+                        }
+                        video_handle = stack.enter_context(video_path.open("rb"))
+                        files.append((video_name, (video_path.name, video_handle, "video/mp4")))
+                    else:
+                        photo_name = f"photo{index}"
+                        item = {"type": "photo", "media": f"attach://{photo_name}"}
+                        photo_handle = stack.enter_context(photo_path.open("rb"))
+                        files.append((photo_name, (
+                            photo_path.name,
+                            photo_handle,
+                            mimetypes.guess_type(photo_path.name)[0] or "application/octet-stream",
+                        )))
                     if offset == 0 and index == 0 and caption:
                         item["caption"] = caption
                     media.append(item)
-                    mime = "video/mp4" if kind == "video" else (
-                        mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-                    )
-                    files.append((attach_name, (path.name, handle, mime)))
+
                 response = requests.post(
                     f"https://api.telegram.org/bot{BOT_TOKEN}/sendMediaGroup",
                     data={"chat_id": CHANNEL_ID, "media": json.dumps(media, ensure_ascii=False)},
                     files=files,
                     timeout=300,
                 )
-        response.raise_for_status()
-        result = response.json()
-        if not result.get("ok"):
-            raise RuntimeError(result.get("description", f"Telegram API {method} failed"))
+                result = response.json()
+                if not result.get("ok"):
+                    description = str(result.get("description", "Telegram sendMediaGroup failed"))
+                    # If a Bot API deployment does not yet recognize the
+                    # newer live_photo media type, retry only after Telegram
+                    # explicitly rejected the request, using video/photo media.
+                    lowered = description.lower()
+                    if any(token in lowered for token in (
+                        "live_photo", "live photo", "unsupported", "unknown method", "not found"
+                    )):
+                        _send_legacy_video_or_photo_group(batch, caption, offset)
+                    else:
+                        raise RuntimeError(description)
+                else:
+                    response.raise_for_status()
+
         if after_batch:
             after_batch(offset + len(batch))
 
