@@ -310,14 +310,10 @@ def publish_photos(paths: list[Path], caption: str, before_send=None,
                                 )),
                             ],
                         )
-                    except RuntimeError as exc:
-                        lowered = str(exc).lower()
-                        if not any(token in lowered for token in (
-                            "live_photo", "live photo", "unsupported", "unknown method", "not found"
-                        )):
-                            raise
-                        # A Telegram server without the newer Live Photo
-                        # method still receives the moving fragment as video.
+                    except RuntimeError:
+                        # Telegram explicitly rejected the Live Photo request,
+                        # so no message was created. Retry the moving fragment
+                        # as a regular video for API/version or file constraints.
                         with video_path.open("rb") as fallback_video:
                             _telegram_post(
                                 "sendVideo",
