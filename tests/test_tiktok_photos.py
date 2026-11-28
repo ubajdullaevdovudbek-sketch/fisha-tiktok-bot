@@ -237,5 +237,31 @@ class TikTokPhotoTests(unittest.TestCase):
         )
 
 
+    def test_extracts_only_moving_slides_from_four_item_mixed_album(self):
+        item = {
+            "imagePost": {
+                "images": [
+                    {"imageURL": {"urlList": ["https://p16-sign.tiktokcdn.com/one.jpg"]}},
+                    {
+                        "imageURL": {"urlList": ["https://p16-sign.tiktokcdn.com/two.jpg"]},
+                        "video": {"playAddr": {"urlList": ["https://v16m.tiktokcdn.com/two.mp4"]}},
+                    },
+                    {
+                        "imageURL": {"urlList": ["https://p16-sign.tiktokcdn.com/three.jpg"]},
+                        "livePhoto": {"play_addr": {"url_list": ["https://v16m.tiktokcdn.com/three.mp4"]}},
+                    },
+                    {"imageURL": {"urlList": ["https://p16-sign.tiktokcdn.com/four.jpg"]}},
+                ]
+            }
+        }
+        self.assertEqual(
+            extract_live_photo_video_urls(item),
+            {
+                2: "https://v16m.tiktokcdn.com/two.mp4",
+                3: "https://v16m.tiktokcdn.com/three.mp4",
+            },
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
