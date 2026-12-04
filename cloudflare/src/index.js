@@ -111,7 +111,81 @@ async function handleTelegram(request, env) {
   }
 
   if (callback) {
-    const match = /^publish:(\d+)$/.exec(String(callback.data || ""));
+    const newsMatch = /^news:(approve|confirm|reject):(\\d+)$/.exec(String(callback.data || ""));
+    if (newsMatch) {
+      const action = newsMatch[1];
+      const newsId = Number(newsMatch[2]);
+      const item = await env.DB.prepare("SELECT * FROM news_items WHERE id=?").bind(newsId).first();
+      if (!item) {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Новость не найдена" });
+        return json({ ok: true });
+      }
+      if (action === "reject") {
+        const rejected = await env.DB.prepare(
+          "UPDATE news_items SET status='rejected', reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'"
+        ).bind(newsId).run();
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: rejected.meta?.changes ? "Новость отклонена" : "Новость уже обработана" });
+        if (callback.message?.chat?.id && rejected.meta?.changes) {
+          await telegram(env, "editMessageText", { chat_id: callback.message.chat.id, message_id: callback.message.message_id, text: "❌ Новость отклонена. В канал ничего не отправлено." });
+        }
+        return json({ ok: true });
+      }
+      if (item.status !== "pending") {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Новость уже обработана или ожидает проверки" });
+        return json({ ok: true });
+      }
+      if (action === "approve" && item.legal_risk !== "low") {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Прочитай предупреждение перед продолжением" });
+        await reply(env, callback.message.chat.id,
+          "⚠️ ПОВТОРНОЕ ПОДТВЕРЖДЕНИЕ\n\nУровень риска: " + String(item.legal_risk).toUpperCase() +
+          "\n" + String(item.legal_reasons || "Есть чувствительные формулировки.").slice(0, 900) +
+          "\n\nАвтоматическая проверка не является юридическим заключением.",
+          { inline_keyboard: [[{ text: "Я прочитал предупреждение — продолжить", callback_data: `news:confirm:${newsId}` }], [{ text: "Отклонить", callback_data: `news:reject:${newsId}` }]] });
+        return json({ ok: true, confirmation_required: true });
+      }
+      const claimed = await env.DB.prepare(
+        "UPDATE news_items SET status='publishing', reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), error=NULL WHERE id=? AND status='pending'"
+      ).bind(newsId).run();
+      if (!claimed.meta?.changes) {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Новость уже обрабатывается" });
+        return json({ ok: true });
+      }
+      try {
+        if (Number(item.is_official) === 1) {
+          const sourceUrl = new URL(String(item.source_url || ""));
+          const allowedHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org"];
+          const isAllowed = u => u.protocol === "https:" && allowedHosts.some(h => u.hostname.toLowerCase() === h || u.hostname.toLowerCase().endsWith("." + h));
+          if (!isAllowed(sourceUrl)) throw new Error("Официальный домен не прошёл повторную проверку");
+          const sourceResponse = await fetch(sourceUrl.toString(), { redirect: "follow" });
+          const finalUrl = new URL(sourceResponse.url || sourceUrl.toString());
+          if (!sourceResponse.ok || !isAllowed(finalUrl)) throw new Error("Официальная страница недоступна или перенаправляет на другой домен");
+        }
+        const sections = [];
+        if (item.title_ru || item.body_ru) sections.push("🇷🇺 РУССКИЙ\n" + [item.title_ru, item.body_ru].filter(Boolean).join("\n\n"));
+        if (item.title_uz || item.body_uz) sections.push("🇺🇿 O‘ZBEKCHA\n" + [item.title_uz, item.body_uz].filter(Boolean).join("\n\n"));
+        if (item.source_language === "en") sections.push("🌐 ОРИГИНАЛ (EN)\n" + [item.title_ru, item.body_ru].filter(Boolean).join("\n\n"));
+        if (!sections.length) throw new Error("Нет текста новости для публикации");
+        const footer = Number(item.is_official) === 1
+          ? "\n\nИсточник: " + String(item.source_name || "Официальный источник").slice(0, 180) + "\nОригинал: " + String(item.source_url).slice(0, 900)
+          : "\n\n⚠️ НЕОФИЦИАЛЬНАЯ ИНФОРМАЦИЯ. Официальное подтверждение не найдено.";
+        const post = ("📰 FISHA NEWS\n\n" + sections.join("\n\n──────────\n\n") + footer).slice(0, 4000);
+        const sent = await telegram(env, "sendMessage", { chat_id: env.CHANNEL_ID || "@zadrot1705", text: post, disable_web_page_preview: false });
+        await env.DB.prepare("UPDATE news_items SET status='published', sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), error=NULL WHERE id=? AND status='publishing'").bind(newsId).run();
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Новость опубликована" });
+        if (callback.message?.chat?.id) await telegram(env, "editMessageText", {
+          chat_id: callback.message.chat.id, message_id: callback.message.message_id,
+          text: "✅ Новость опубликована в канале. ID: " + newsId + ". Сообщение Telegram: " + String(sent.result?.message_id || "отправлено"),
+        });
+        return json({ ok: true, published: true });
+      } catch (error) {
+        await env.DB.prepare("UPDATE news_items SET status='uncertain', error=? WHERE id=? AND status='publishing'").bind(String(error?.message || error).slice(0, 700), newsId).run();
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Результат неясен — проверь канал вручную" });
+        if (callback.message?.chat?.id) await reply(env, callback.message.chat.id, "⚠️ Результат публикации новости #" + newsId + " не подтверждён. Проверь канал вручную; автоматического повтора не будет.");
+        return json({ ok: true, uncertain: true });
+      }
+    }
+
+    const match = /^publish:(\\d+)$/.exec(String(callback.data || ""));
     if (!match) {
       await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Неизвестная команда" });
       return json({ ok: true });
@@ -461,6 +535,52 @@ async function api(request, env, path) {
       "SELECT id, kind, status, created_at, published_at, error, attempt_count, next_attempt_at FROM videos WHERE status IN ('queued','processing','failed') ORDER BY id DESC LIMIT 30"
     ).all();
     return json({ ok: true, items: result.results || [] });
+  }
+
+  if (path === "/api/news/submit" && request.method === "POST") {
+    const body = await request.json();
+    const sourceUrlText = String(body.source_url || "").slice(0, 2000);
+    const canonicalUrl = String(body.canonical_url || sourceUrlText).slice(0, 2000);
+    const sourceName = String(body.source_name || "Источник не указан").slice(0, 200);
+    const isOfficial = body.is_official === true || body.is_official === 1;
+    const sourceLanguage = String(body.source_language || "unknown").slice(0, 8);
+    const officialHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org"];
+    let sourceUrl, canonical;
+    try { sourceUrl = new URL(sourceUrlText); canonical = new URL(canonicalUrl); }
+    catch { return json({ ok: false, error: "Invalid news URL" }, 400); }
+    const allowed = u => u.protocol === "https:" && officialHosts.some(h => u.hostname.toLowerCase() === h || u.hostname.toLowerCase().endsWith("." + h));
+    if (!allowed(sourceUrl) || !allowed(canonical)) return json({ ok: false, error: "News source is not in the official-source allowlist" }, 400);
+    if (!String(body.title_ru || body.title_uz || "").trim()) return json({ ok: false, error: "News title is required" }, 400);
+    const risk = ["low", "medium", "high", "critical"].includes(String(body.legal_risk)) ? String(body.legal_risk) : "medium";
+    const reasons = Array.isArray(body.legal_reasons) ? body.legal_reasons.map(x => String(x).slice(0, 300)).slice(0, 6).join("\\n") : "";
+    const inserted = await env.DB.prepare(
+      "INSERT OR IGNORE INTO news_items(canonical_url, source_name, source_url, is_official, source_language, title_ru, body_ru, title_uz, body_uz, published_at, legal_risk, legal_reasons) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(canonicalUrl, sourceName, sourceUrlText, isOfficial ? 1 : 0, sourceLanguage,
+      String(body.title_ru || "").slice(0, 500), String(body.body_ru || "").slice(0, 2600),
+      String(body.title_uz || "").slice(0, 500), String(body.body_uz || "").slice(0, 2600),
+      body.published_at ? String(body.published_at).slice(0, 64) : null, risk, reasons).run();
+    if (!inserted.meta?.changes) return json({ ok: true, created: false, duplicate: true });
+    const row = await env.DB.prepare("SELECT * FROM news_items WHERE canonical_url=?").bind(canonicalUrl).first();
+    const sections = [];
+    if (row.title_ru || row.body_ru) sections.push("🇷🇺 РУССКИЙ\n" + [row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
+    if (row.title_uz || row.body_uz) sections.push("🇺🇿 O‘ZBEKCHA\n" + [row.title_uz, row.body_uz].filter(Boolean).join("\n\n"));
+    if (row.source_language === "en") sections.push("🌐 ОРИГИНАЛ (EN)\n" + [row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
+    const sourceLabel = isOfficial
+      ? "✅ ОФИЦИАЛЬНЫЙ ПЕРВОИСТОЧНИК\nИсточник: " + sourceName + "\nОригинал: " + sourceUrlText
+      : "⚠️ НЕОФИЦИАЛЬНАЯ ИНФОРМАЦИЯ. Официальное подтверждение не найдено. Источник не указывается.";
+    const riskLabel = "ЮРИДИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ: " + risk.toUpperCase() +
+      (reasons ? "\n" + reasons : "\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
+    const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\n\n" + sections.join("\n\n──────────\n\n") +
+      "\n\n" + sourceLabel + "\n\n" + riskLabel +
+      "\n\nОфициальная страница будет повторно проверена при подтверждении публикации.").slice(0, 3900);
+    await telegram(env, "sendMessage", {
+      chat_id: env.OWNER_ID, text: messageText, disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: [[
+        { text: risk === "low" ? "Опубликовать" : "Прочитал предупреждение", callback_data: `news:approve:${row.id}` },
+        { text: "Отклонить", callback_data: `news:reject:${row.id}` },
+      ]] },
+    });
+    return json({ ok: true, created: true, id: row.id });
   }
 
   if (path === "/api/audio/enqueue" && request.method === "POST") {
