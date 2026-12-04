@@ -134,7 +134,7 @@ async function handleTelegram(request, env) {
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Новость уже обработана или ожидает проверки" });
         return json({ ok: true });
       }
-      if (!String(item.title_ru || item.title_original || "").trim()) {
+      if (!String(item.title_ru || "").trim()) {
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Нет русского заголовка" });
         return json({ ok: true, missing_russian_text: true });
       }
@@ -164,8 +164,8 @@ async function handleTelegram(request, env) {
           const finalUrl = new URL(sourceResponse.url || sourceUrl.toString());
           if (!sourceResponse.ok || !isAllowed(finalUrl)) throw new Error("Официальная страница недоступна или перенаправляет на другой домен");
         }
-        const titleRu = String(item.title_ru || item.title_original || "").trim();
-        const bodyRu = String(item.body_ru || item.body_original || "").trim();
+        const titleRu = String(item.title_ru || "").trim();
+        const bodyRu = String(item.body_ru || "").trim();
         const sections = [[titleRu, bodyRu].filter(Boolean).join("\n\n")];
         if (!titleRu) throw new Error("Нет русского текста новости для публикации");
         const footer = Number(item.is_official) === 1
@@ -568,7 +568,7 @@ async function api(request, env, path) {
     const allowed = u => u.protocol === "https:" && officialHosts.some(h => u.hostname.toLowerCase() === h || u.hostname.toLowerCase().endsWith("." + h));
     if (sourceUrl.protocol !== "https:" || canonical.protocol !== "https:") return json({ ok: false, error: "News URLs must use HTTPS" }, 400);
     if (isOfficial && (!allowed(sourceUrl) || !allowed(canonical))) return json({ ok: false, error: "Official news source is not in the allowlist" }, 400);
-    if (!String(body.title_ru || body.title_uz || body.title_original || "").trim()) return json({ ok: false, error: "News title is required" }, 400);
+    if (!String(body.title_ru || "").trim()) return json({ ok: false, error: "Russian news title is required" }, 400);
     const risk = ["low", "medium", "high", "critical"].includes(String(body.legal_risk)) ? String(body.legal_risk) : "medium";
     const reasons = Array.isArray(body.legal_reasons) ? body.legal_reasons.map(x => String(x).slice(0, 300)).slice(0, 6).join("\\n") : "";
     const inserted = await env.DB.prepare(
@@ -576,7 +576,7 @@ async function api(request, env, path) {
     ).bind(canonicalUrl, sourceName, sourceUrlText, isOfficial ? 1 : 0, sourceLanguage,
       String(body.category || "world").slice(0, 32),
       String(body.title_original || "").slice(0, 500), String(body.body_original || "").slice(0, 2600),
-      String(body.title_ru || body.title_original || "").slice(0, 500), String(body.body_ru || body.body_original || "").slice(0, 2600),
+      String(body.title_ru || "").slice(0, 500), String(body.body_ru || "").slice(0, 2600),
       "", "",
       String(body.media_url || "").slice(0, 2000), ["photo", "video"].includes(String(body.media_type)) ? String(body.media_type) : "",
       body.published_at ? String(body.published_at).slice(0, 64) : null, risk, reasons).run();
@@ -604,7 +604,7 @@ async function api(request, env, path) {
         const isVideo = row.media_type === 'video';
         await telegram(env, isVideo ? 'sendVideo' : 'sendPhoto', {
           chat_id: env.OWNER_ID, [isVideo ? "video" : "photo"]: row.media_url,
-          caption: String(row.title_ru || row.title_original || "").slice(0, 900),
+          caption: String(row.title_ru || "").slice(0, 900),
         });
       } catch (mediaError) {
         console.warn("News preview media unavailable; review text will be sent with link preview:", mediaError);
