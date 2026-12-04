@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.news_scanner import ET, host_allowed, legal_screen, media_from_entry, plain_text
+from scripts.news_scanner import ET, SOURCES, host_allowed, legal_screen, media_from_entry, plain_text
 
 
 class NewsScannerTests(unittest.TestCase):
@@ -11,6 +11,14 @@ class NewsScannerTests(unittest.TestCase):
         self.assertFalse(host_allowed("http://uza.uz/ru/posts/1", allowed))
         self.assertFalse(host_allowed("https://uza.uz.evil.example/news", allowed))
         self.assertFalse(host_allowed("https://example.com/?next=uza.uz", allowed))
+
+    def test_all_configured_news_feeds_are_russian_and_cover_required_topics(self):
+        self.assertTrue(all(source["language"] == "ru" for source in SOURCES))
+        categories = {source["category"] for source in SOURCES}
+        self.assertTrue({"world", "uzbekistan", "anime"}.issubset(categories))
+        names = {source["name"] for source in SOURCES}
+        self.assertTrue(any("Kun.uz" in name for name in names))
+        self.assertTrue(any("аниме" in name.lower() for name in names))
 
     def test_html_is_reduced_to_plain_text(self):
         self.assertEqual(plain_text("<p>Привет <b>мир</b></p>"), "Привет мир")
