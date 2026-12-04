@@ -1,0 +1,35 @@
+import unittest
+
+from scripts.news_scanner import host_allowed, legal_screen, plain_text
+
+
+class NewsScannerTests(unittest.TestCase):
+    def test_only_https_official_hosts_are_accepted(self):
+        allowed = ["uza.uz"]
+        self.assertTrue(host_allowed("https://uza.uz/ru/posts/1", allowed))
+        self.assertTrue(host_allowed("https://www.uza.uz/ru/posts/1", allowed))
+        self.assertFalse(host_allowed("http://uza.uz/ru/posts/1", allowed))
+        self.assertFalse(host_allowed("https://uza.uz.evil.example/news", allowed))
+        self.assertFalse(host_allowed("https://example.com/?next=uza.uz", allowed))
+
+    def test_html_is_reduced_to_plain_text(self):
+        self.assertEqual(plain_text("<p>Привет <b>мир</b></p>"), "Привет мир")
+
+    def test_legal_screen_warns_about_accusations(self):
+        risk, reasons = legal_screen("Чиновник обвиняется в мошенничестве", "")
+        self.assertEqual(risk, "high")
+        self.assertTrue(reasons)
+
+    def test_legal_screen_marks_sensitive_topics(self):
+        risk, reasons = legal_screen("Суд рассмотрел политический конфликт", "")
+        self.assertEqual(risk, "medium")
+        self.assertTrue(reasons)
+
+    def test_normal_item_has_no_warning(self):
+        risk, reasons = legal_screen("Открылась новая научная лаборатория", "")
+        self.assertEqual(risk, "low")
+        self.assertEqual(reasons, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
