@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Iterable
@@ -154,6 +155,21 @@ def parse_date(value: str) -> str | None:
             return None
 
 
+def is_recent(value: str, max_age: timedelta = timedelta(days=2)) -> bool:
+    if not value:
+        return True
+    try:
+        parsed = parsedate_to_datetime(value)
+    except Exception:
+        try:
+            parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except Exception:
+            return True
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    age = datetime.now(timezone.utc) - parsed.astimezone(timezone.utc)
+    return timedelta(minutes=-15) <= age <= max_age
+
 def host_allowed(url: str, hosts: Iterable[str]) -> bool:
     try:
         parsed = urlparse(url)
@@ -209,6 +225,8 @@ def parse_feed(source: dict) -> list[dict]:
         published = child_text(node, {"pubdate", "published", "updated", "date"})
         category = child_text(node, {"category"}).strip().lower()
         if category in {"объявления", "эълонлар", "announcements"}:
+            continue
+        if not is_recent(published):
             continue
         if not title or not link or not host_allowed(link, source["hosts"]):
             continue
