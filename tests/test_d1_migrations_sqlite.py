@@ -16,6 +16,7 @@ MIGRATIONS = [
     MIGRATIONS_DIR / "0004_photo_album_progress.sql",
     MIGRATIONS_DIR / "0005_photo_batch_reconciliation.sql",
     MIGRATIONS_DIR / "0006_video_retry_and_dedupe.sql",
+    MIGRATIONS_DIR / "0007_news_items.sql",
 ]
 
 
