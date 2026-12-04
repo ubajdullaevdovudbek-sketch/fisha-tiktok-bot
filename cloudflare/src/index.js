@@ -134,11 +134,9 @@ async function handleTelegram(request, env) {
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Новость уже обработана или ожидает проверки" });
         return json({ ok: true });
       }
-      if (!String(item.title_ru || "").trim() || !String(item.title_uz || "").trim()) {
-        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Не хватает русского или узбекского текста" });
-        await reply(env, callback.message.chat.id,
-          "⏳ Публикация пока недоступна: для канала нужны обе версии — русский и узбекский. Сейчас FISHA получил только одну языковую версию. Новость сохранена для ознакомления, но публиковать её в таком виде нельзя.");
-        return json({ ok: true, missing_translation: true });
+      if (!String(item.title_ru || item.title_original || "").trim()) {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Нет русского заголовка" });
+        return json({ ok: true, missing_russian_text: true });
       }
       if (action === "approve" && item.legal_risk !== "low") {
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Прочитай предупреждение перед продолжением" });
@@ -166,17 +164,28 @@ async function handleTelegram(request, env) {
           const finalUrl = new URL(sourceResponse.url || sourceUrl.toString());
           if (!sourceResponse.ok || !isAllowed(finalUrl)) throw new Error("Официальная страница недоступна или перенаправляет на другой домен");
         }
-        const sections = [];
-        if (item.title_ru || item.body_ru) sections.push("🇷🇺 РУССКИЙ\n" + [item.title_ru, item.body_ru].filter(Boolean).join("\n\n"));
-        if (item.title_uz || item.body_uz) sections.push("🇺🇿 O‘ZBEKCHA\n" + [item.title_uz, item.body_uz].filter(Boolean).join("\n\n"));
-        if (item.source_language === "en" && (item.title_original || item.body_original)) sections.push("🌐 ОРИГИНАЛ (EN)\n" + [item.title_original, item.body_original].filter(Boolean).join("\n\n"));
-        if (item.source_language === "en") sections.push("🌐 ОРИГИНАЛ (EN)\n" + [item.title_ru, item.body_ru].filter(Boolean).join("\n\n"));
-        if (!sections.length) throw new Error("Нет текста новости для публикации");
+        const titleRu = String(item.title_ru || item.title_original || "").trim();
+        const bodyRu = String(item.body_ru || item.body_original || "").trim();
+        const sections = [[titleRu, bodyRu].filter(Boolean).join("\n\n")];
+        if (!titleRu) throw new Error("Нет русского текста новости для публикации");
         const footer = Number(item.is_official) === 1
           ? "\n\nИсточник: " + String(item.source_name || "Официальный источник").slice(0, 180) + "\nОригинал: " + String(item.source_url).slice(0, 900)
           : "\n\n⚠️ НЕОФИЦИАЛЬНАЯ ИНФОРМАЦИЯ. Официальное подтверждение не найдено.";
         const post = ("📰 FISHA NEWS\n\n" + sections.join("\n\n──────────\n\n") + footer).slice(0, 4000);
-        const sent = await telegram(env, "sendMessage", { chat_id: env.CHANNEL_ID || "@zadrot1705", text: post, disable_web_page_preview: false });
+        const channelId = env.CHANNEL_ID || "@zadrot1705";
+        const mediaUrl = String(item.media_url || "");
+        if (mediaUrl && /^https:\/\//i.test(mediaUrl)) {
+          const isVideo = item.media_type === "video";
+          try {
+            await telegram(env, isVideo ? "sendVideo" : "sendPhoto", {
+              chat_id: channelId, [isVideo ? "video" : "photo"]: mediaUrl, caption: titleRu.slice(0, 900),
+            });
+          } catch (mediaError) {
+            if (!String(mediaError?.message || mediaError).startsWith("Telegram API ")) throw mediaError;
+            console.warn("News media attachment rejected; falling back to text:", mediaError);
+          }
+        }
+        const sent = await telegram(env, "sendMessage", { chat_id: channelId, text: post, disable_web_page_preview: false });
         await env.DB.prepare("UPDATE news_items SET status='published', sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), error=NULL WHERE id=? AND status='publishing'").bind(newsId).run();
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Новость опубликована" });
         if (callback.message?.chat?.id) await telegram(env, "editMessageText", {
@@ -551,7 +560,7 @@ async function api(request, env, path) {
     const sourceName = String(body.source_name || "Источник не указан").slice(0, 200);
     const isOfficial = body.is_official === true || body.is_official === 1;
     const sourceLanguage = String(body.source_language || "unknown").slice(0, 8);
-    const officialHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org", "nasa.gov", "www.nasa.gov"];
+    const officialHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org", "kun.uz", "www.kun.uz", "kg-portal.ru", "www.kg-portal.ru"];
     let sourceUrl, canonical;
     try { sourceUrl = new URL(sourceUrlText); canonical = new URL(canonicalUrl); }
     catch { return json({ ok: false, error: "Invalid news URL" }, 400); }
@@ -562,11 +571,13 @@ async function api(request, env, path) {
     const risk = ["low", "medium", "high", "critical"].includes(String(body.legal_risk)) ? String(body.legal_risk) : "medium";
     const reasons = Array.isArray(body.legal_reasons) ? body.legal_reasons.map(x => String(x).slice(0, 300)).slice(0, 6).join("\\n") : "";
     const inserted = await env.DB.prepare(
-      "INSERT OR IGNORE INTO news_items(canonical_url, source_name, source_url, is_official, source_language, title_original, body_original, title_ru, body_ru, title_uz, body_uz, published_at, legal_risk, legal_reasons) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT OR IGNORE INTO news_items(canonical_url, source_name, source_url, is_official, source_language, category, title_original, body_original, title_ru, body_ru, title_uz, body_uz, media_url, media_type, published_at, legal_risk, legal_reasons) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).bind(canonicalUrl, sourceName, sourceUrlText, isOfficial ? 1 : 0, sourceLanguage,
+      String(body.category || "world").slice(0, 32),
       String(body.title_original || "").slice(0, 500), String(body.body_original || "").slice(0, 2600),
-      String(body.title_ru || "").slice(0, 500), String(body.body_ru || "").slice(0, 2600),
-      String(body.title_uz || "").slice(0, 500), String(body.body_uz || "").slice(0, 2600),
+      String(body.title_ru || body.title_original || "").slice(0, 500), String(body.body_ru || body.body_original || "").slice(0, 2600),
+      "", "",
+      String(body.media_url || "").slice(0, 2000), ["photo", "video"].includes(String(body.media_type)) ? String(body.media_type) : "",
       body.published_at ? String(body.published_at).slice(0, 64) : null, risk, reasons).run();
     if (!inserted.meta?.changes) return json({ ok: true, created: false, duplicate: true });
     const row = await env.DB.prepare("SELECT * FROM news_items WHERE canonical_url=?").bind(canonicalUrl).first();
@@ -580,20 +591,27 @@ async function api(request, env, path) {
       : "⚠️ НЕОФИЦИАЛЬНАЯ ИНФОРМАЦИЯ. Официальное подтверждение не найдено. Источник не указывается.";
     const riskLabel = "ЮРИДИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ: " + risk.toUpperCase() +
       (reasons ? "\n" + reasons : "\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
-    const bilingualReady = Boolean(String(row.title_ru || "").trim() && String(row.title_uz || "").trim());
-    const languageNotice = bilingualReady ? "" :
-      "\\n\\n⏳ ПУБЛИКАЦИЯ ПОКА НЕДОСТУПНА: нет обеих языковых версий. FISHA не будет публиковать односторонний перевод.";
-    const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\\n\\n" + sections.join("\\n\\n──────────\\n\\n") +
-      "\\n\\n" + sourceLabel + "\\n\\n" + riskLabel + languageNotice +
-      "\\n\\nОфициальная страница будет повторно проверена при подтверждении публикации. Официальный статус сайта не означает, что каждое утверждение в статье независимо подтверждено.").slice(0, 3900);
-    const keyboard = bilingualReady
-      ? [[
-          { text: risk === "low" ? "Опубликовать" : "Проверить предупреждение", callback_data: `news:approve:${row.id}` },
-          { text: "Отклонить", callback_data: `news:reject:${row.id}` },
-        ]]
-      : [[{ text: "Отклонить", callback_data: `news:reject:${row.id}` }]];
+    const mediaNote = row.media_url ? "\n\n📎 К новости найдено вложение: " + (row.media_type === "video" ? "видео" : "фотография") : "";
+    const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\n\n" + sections.join("\n\n──────────\n\n") +
+      "\n\n" + sourceLabel + "\n\n" + riskLabel + mediaNote +
+      "\n\nОфициальная публикация источника не означает независимую проверку каждого утверждения.").slice(0, 3900);
+    const keyboard = [[
+      { text: risk === "low" ? "Опубликовать" : "Проверить предупреждение", callback_data: "news:approve:" + row.id },
+      { text: "Отклонить", callback_data: "news:reject:" + row.id },
+    ]];
+    if (row.media_url && /^https:\/\//i.test(String(row.media_url))) {
+      try {
+        const isVideo = row.media_type === 'video';
+        await telegram(env, isVideo ? 'sendVideo' : 'sendPhoto', {
+          chat_id: env.OWNER_ID, [isVideo ? "video" : "photo"]: row.media_url,
+          caption: String(row.title_ru || row.title_original || "").slice(0, 900),
+        });
+      } catch (mediaError) {
+        console.warn("News preview media unavailable; review text will be sent with link preview:", mediaError);
+      }
+    }
     await telegram(env, "sendMessage", {
-      chat_id: env.OWNER_ID, text: messageText, disable_web_page_preview: true,
+      chat_id: env.OWNER_ID, text: messageText, disable_web_page_preview: false,
       reply_markup: { inline_keyboard: keyboard },
     });
     return json({ ok: true, created: true, id: row.id });
