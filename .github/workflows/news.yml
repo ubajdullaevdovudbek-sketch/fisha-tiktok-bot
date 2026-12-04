@@ -1,0 +1,32 @@
+name: fisha-news-monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: fisha-news-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scan-official-news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/fisha-news-monitor-approval
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Poll official feeds and submit pending drafts
+        env:
+          WORKER_API_URL: ${{ secrets.FISHA_WORKER_API_URL }}
+          WORKER_API_SECRET: ${{ secrets.WORKER_API_SECRET }}
+        run: python scripts/news_scanner.py
