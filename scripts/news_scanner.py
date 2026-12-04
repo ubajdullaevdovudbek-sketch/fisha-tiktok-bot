@@ -169,10 +169,10 @@ def legal_screen(title: str, summary: str) -> tuple[str, list[str]]:
     text = (title + " " + summary).lower()
     reasons: list[str] = []
     patterns = [
-        (r"\b(обвиняется|виновен|преступник|террорист|мошенник|коррупционер|ayblanmoqda|jinoyatchi|firibgar|korrupsioner)\b", "Возможное обвинение конкретного лица: проверьте судебный/официальный статус и формулировку."),
-        (r"\b(адрес проживания|номер паспорта|паспортные данные|личный номер|телефонный номер|pasport ma'lumotlari|shaxsiy ma'lumotlar|yashash manzili)\b", "Возможные персональные данные: проверьте законность публикации и необходимость скрытия."),
-        (r"\b(убить|убийство|взорвать|взрывное устройство|призываем к насилию|призыв к насилию|zo'ravonlikka chaqiriq|zo'ravonlikka undash)\b", "Упоминание насилия или опасных действий: проверьте контекст, цитирование и правила Telegram."),
-        (r"\b(экстремист|террористическ|запрещенн\w+ организац|ekstremizm|terrorizm)\b", "Чувствительная тема: проверьте точность, контекст и применимые ограничения законодательства."),
+        (r"\b(обвиняется|виновен|преступник|террорист|мошенник|коррупционер|ayblanmoqda|jinoyatchi|firibgar|korrupsioner|charged|convicted|criminal|terrorist|fraudster|corruption)\b", "Возможное обвинение конкретного лица: проверьте судебный/официальный статус и формулировку."),
+        (r"\b(адрес проживания|номер паспорта|паспортные данные|личный номер|телефонный номер|pasport ma'lumotlari|shaxsiy ma'lumotlar|yashash manzili|home address|passport number|personal data)\b", "Возможные персональные данные: проверьте законность публикации и необходимость скрытия."),
+        (r"\b(убить|убийство|взорвать|взрывное устройство|призываем к насилию|призыв к насилию|zo'ravonlikka chaqiriq|zo'ravonlikka undash|kill|murder|bomb|call for violence)\b", "Упоминание насилия или опасных действий: проверьте контекст, цитирование и правила Telegram."),
+        (r"\b(экстремист|террористическ|запрещенн\w+ организац|ekstremizm|terrorizm|extremist|terrorism|banned organization)\b", "Чувствительная тема: проверьте точность, контекст и применимые ограничения законодательства."),
     ]
     for pattern, reason in patterns:
         if re.search(pattern, text, re.IGNORECASE):
