@@ -78,3 +78,55 @@ test("official news duplicate is acknowledged without sending another review mes
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Russian-only non-official news is sent privately with available photo and no source attribution", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split("/").pop();
+    calls.push({ method, payload: JSON.parse(options.body || "{}") });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: calls.length } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    const row = {
+      id: 88, title_ru: "Анонс нового сезона", body_ru: "Краткое описание",
+      title_original: "Анонс нового сезона", body_original: "Краткое описание",
+      title_uz: "", body_uz: "", source_language: "ru",
+      source_name: "KUN.UZ PRIVATE TEST", source_url: "https://kun.uz/ru/news/88",
+      is_official: 0, category: "anime", media_url: "https://cdn.example/poster.jpg",
+      media_type: "photo", legal_risk: "low", legal_reasons: "",
+    };
+    const response = await worker.fetch(request({
+      canonical_url: row.source_url, source_url: row.source_url,
+      source_name: row.source_name, is_official: false, source_language: "ru",
+      category: "anime", title_ru: row.title_ru, body_ru: row.body_ru,
+      media_url: row.media_url, media_type: "photo", legal_risk: "low",
+      legal_reasons: [],
+    }), {
+      WORKER_API_SECRET: "worker-secret", OWNER_ID: "100", BOT_TOKEN: "test-token",
+      DB: {
+        prepare(sql) {
+          return {
+            bind() { return this; },
+            async run() { return { meta: { changes: 1 } }; },
+            async first() { return row; },
+          };
+        },
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).created, true);
+    assert.ok(calls.some((call) => call.method === "sendPhoto"));
+    const review = calls.find((call) => call.method === "sendMessage");
+    assert.ok(review);
+    assert.match(review.payload.text, /НЕОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ/);
+    assert.doesNotMatch(review.payload.text, /KUN\.UZ PRIVATE TEST|kun\.uz/);
+    assert.equal(review.payload.reply_markup.inline_keyboard[0][0].callback_data, "news:approve:88");
+    assert.equal(calls.some((call) => call.payload.chat_id === "@zadrot1705"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
