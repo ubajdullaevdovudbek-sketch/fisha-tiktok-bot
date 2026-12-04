@@ -159,7 +159,7 @@ def media_from_entry(node: ET.Element) -> tuple[str, str]:
             image_url = image_url or candidate
     if not image_url:
         description = child_text(node, {'description', 'summary', 'encoded', 'content'})
-        match = re.search(r'<img\\b[^>]*?src=[\"\\'](https://[^\"\\']+)[\"\\']', description, re.IGNORECASE)
+        match = re.search(r"<img\b[^>]*?src=['\"](https://[^'\"]+)['\"]", description, re.IGNORECASE)
         if match:
             image_url = html.unescape(match.group(1))
     return image_url[:2000], video_url[:2000]
