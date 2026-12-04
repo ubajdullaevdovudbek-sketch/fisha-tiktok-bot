@@ -45,21 +45,9 @@ SOURCES = [
         "hosts": ["uza.uz", "www.uza.uz"],
     },
     {
-        "name": "Президент Республики Узбекистан",
-        "feed_url": "https://president.uz/ru?feed=rss2",
-        "language": "ru",
-        "hosts": ["president.uz", "www.president.uz"],
-    },
-    {
         "name": "United Nations News",
         "feed_url": "https://news.un.org/feed/subscribe/ru/news/all/rss.xml",
         "language": "ru",
-        "hosts": ["news.un.org"],
-    },
-    {
-        "name": "United Nations News",
-        "feed_url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
-        "language": "en",
         "hosts": ["news.un.org"],
     },
 ]
@@ -203,11 +191,6 @@ def submit_item(worker_url: str, secret: str, item: dict) -> dict:
         "legal_risk": risk,
         "legal_reasons": reasons,
     }
-    # English items are retained in the original language until a translation
-    # provider is explicitly configured; no fabricated translation is created.
-    if language == "en":
-        payload["title_ru"] = title
-        payload["body_ru"] = summary
     url = worker_url.rstrip("/") + "/api/news/submit"
     request = urllib.request.Request(
         url,
