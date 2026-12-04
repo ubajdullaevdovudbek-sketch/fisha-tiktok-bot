@@ -203,7 +203,7 @@ def media_from_entry(node: ET.Element) -> tuple[str, str]:
             continue
         if mime.startswith('video/') or medium == 'video':
             video_url = video_url or candidate
-        elif mime.startswith('image/') or tag == 'thumbnail':
+        elif mime.startswith('image/') or medium == 'image' or tag == 'thumbnail':
             image_url = image_url or candidate
     if not image_url:
         description = child_text(node, {'description', 'summary', 'encoded', 'content'})
