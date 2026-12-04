@@ -170,7 +170,7 @@ async function handleTelegram(request, env) {
         if (!titleRu) throw new Error("Нет русского текста новости для публикации");
         const footer = Number(item.is_official) === 1
           ? "\n\nИсточник: " + String(item.source_name || "Официальный источник").slice(0, 180) + "\nОригинал: " + String(item.source_url).slice(0, 900)
-          : "\n\n⚠️ НЕОФИЦИАЛЬНАЯ ИНФОРМАЦИЯ. Официальное подтверждение не найдено.";
+          : "\n\n⚠️ НЕОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ. Это сообщение СМИ или тематического издания, а не официальное заявление госоргана/правообладателя.";
         const post = ("📰 FISHA NEWS\n\n" + sections.join("\n\n──────────\n\n") + footer).slice(0, 4000);
         const channelId = env.CHANNEL_ID || "@zadrot1705";
         const mediaUrl = String(item.media_url || "");
@@ -560,7 +560,7 @@ async function api(request, env, path) {
     const sourceName = String(body.source_name || "Источник не указан").slice(0, 200);
     const isOfficial = body.is_official === true || body.is_official === 1;
     const sourceLanguage = String(body.source_language || "unknown").slice(0, 8);
-    const officialHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org", "kun.uz", "www.kun.uz", "kg-portal.ru", "www.kg-portal.ru"];
+    const officialHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org", "nasa.gov", "www.nasa.gov"];
     let sourceUrl, canonical;
     try { sourceUrl = new URL(sourceUrlText); canonical = new URL(canonicalUrl); }
     catch { return json({ ok: false, error: "Invalid news URL" }, 400); }
@@ -586,7 +586,7 @@ async function api(request, env, path) {
     if (!sections.length && row.title_original) sections.push(row.title_original);
     const sourceLabel = isOfficial
       ? "✅ ОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ ИСТОЧНИКА\nИсточник: " + sourceName + "\nОригинал: " + sourceUrlText
-      : "⚠️ НЕОФИЦИАЛЬНАЯ ИНФОРМАЦИЯ. Официальное подтверждение не найдено. Источник не указывается.";
+      : "⚠️ НЕОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ. Это сообщение СМИ или тематического издания, а не официальное заявление госоргана/правообладателя. Источник скрыт по настройке.";
     const riskLabel = "ЮРИДИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ: " + risk.toUpperCase() +
       (reasons ? "\n" + reasons : "\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
     const mediaNote = row.media_url ? "\n\n📎 К новости найдено вложение: " + (row.media_type === "video" ? "видео" : "фотография") : "";
