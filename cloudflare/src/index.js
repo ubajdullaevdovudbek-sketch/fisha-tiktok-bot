@@ -134,6 +134,12 @@ async function handleTelegram(request, env) {
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Новость уже обработана или ожидает проверки" });
         return json({ ok: true });
       }
+      if (!String(item.title_ru || "").trim() || !String(item.title_uz || "").trim()) {
+        await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Не хватает русского или узбекского текста" });
+        await reply(env, callback.message.chat.id,
+          "⏳ Публикация пока недоступна: для канала нужны обе версии — русский и узбекский. Сейчас FISHA получил только одну языковую версию. Новость сохранена для ознакомления, но публиковать её в таком виде нельзя.");
+        return json({ ok: true, missing_translation: true });
+      }
       if (action === "approve" && item.legal_risk !== "low") {
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Прочитай предупреждение перед продолжением" });
         await reply(env, callback.message.chat.id,
@@ -567,19 +573,25 @@ async function api(request, env, path) {
     if (row.title_uz || row.body_uz) sections.push("🇺🇿 O‘ZBEKCHA\n" + [row.title_uz, row.body_uz].filter(Boolean).join("\n\n"));
     if (row.source_language === "en") sections.push("🌐 ОРИГИНАЛ (EN)\n" + [row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
     const sourceLabel = isOfficial
-      ? "✅ ОФИЦИАЛЬНЫЙ ПЕРВОИСТОЧНИК\nИсточник: " + sourceName + "\nОригинал: " + sourceUrlText
+      ? "✅ ОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ ИСТОЧНИКА\nИсточник: " + sourceName + "\nОригинал: " + sourceUrlText
       : "⚠️ НЕОФИЦИАЛЬНАЯ ИНФОРМАЦИЯ. Официальное подтверждение не найдено. Источник не указывается.";
     const riskLabel = "ЮРИДИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ: " + risk.toUpperCase() +
       (reasons ? "\n" + reasons : "\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
-    const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\n\n" + sections.join("\n\n──────────\n\n") +
-      "\n\n" + sourceLabel + "\n\n" + riskLabel +
-      "\n\nОфициальная страница будет повторно проверена при подтверждении публикации. Официальный статус сайта не означает, что каждое утверждение в статье независимо подтверждено.").slice(0, 3900);
+    const bilingualReady = Boolean(String(row.title_ru || "").trim() && String(row.title_uz || "").trim());
+    const languageNotice = bilingualReady ? "" :
+      "\\n\\n⏳ ПУБЛИКАЦИЯ ПОКА НЕДОСТУПНА: нет обеих языковых версий. FISHA не будет публиковать односторонний перевод.";
+    const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\\n\\n" + sections.join("\\n\\n──────────\\n\\n") +
+      "\\n\\n" + sourceLabel + "\\n\\n" + riskLabel + languageNotice +
+      "\\n\\nОфициальная страница будет повторно проверена при подтверждении публикации. Официальный статус сайта не означает, что каждое утверждение в статье независимо подтверждено.").slice(0, 3900);
+    const keyboard = bilingualReady
+      ? [[
+          { text: risk === "low" ? "Опубликовать" : "Проверить предупреждение", callback_data: `news:approve:${row.id}` },
+          { text: "Отклонить", callback_data: `news:reject:${row.id}` },
+        ]]
+      : [[{ text: "Отклонить", callback_data: `news:reject:${row.id}` }]];
     await telegram(env, "sendMessage", {
       chat_id: env.OWNER_ID, text: messageText, disable_web_page_preview: true,
-      reply_markup: { inline_keyboard: [[
-        { text: risk === "low" ? "Опубликовать" : "Проверить предупреждение", callback_data: `news:approve:${row.id}` },
-        { text: "Отклонить", callback_data: `news:reject:${row.id}` },
-      ]] },
+      reply_markup: { inline_keyboard: keyboard },
     });
     return json({ ok: true, created: true, id: row.id });
   }
