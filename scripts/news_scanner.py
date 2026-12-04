@@ -36,25 +36,33 @@ SOURCES = [
         "name": "UzA — Национальное информационное агентство Узбекистана",
         "feed_url": "https://uza.uz/ru/rss",
         "language": "ru",
+        "category": "uzbekistan",
+        "is_official": True,
         "hosts": ["uza.uz", "www.uza.uz"],
     },
     {
-        "name": "UzA — O‘zbekiston Milliy axborot agentligi",
-        "feed_url": "https://uza.uz/uz/rss",
-        "language": "uz",
-        "hosts": ["uza.uz", "www.uza.uz"],
+        "name": "Kun.uz — русская лента",
+        "feed_url": "https://kun.uz/ru/rss",
+        "language": "ru",
+        "category": "uzbekistan",
+        "is_official": False,
+        "hosts": ["kun.uz", "www.kun.uz"],
     },
     {
         "name": "Новости ООН — официальный аудиодайджест",
         "feed_url": "https://news.un.org/feed/subscribe/ru/audio-product/all/audio-rss.xml",
         "language": "ru",
+        "category": "world",
+        "is_official": True,
         "hosts": ["news.un.org"],
     },
     {
-        "name": "NASA — официальные пресс-релизы",
-        "feed_url": "https://www.nasa.gov/news-release/feed/",
-        "language": "en",
-        "hosts": ["nasa.gov", "www.nasa.gov"],
+        "name": "КГ-Портал — новости аниме и манги",
+        "feed_url": "https://kg-portal.ru/rss/news_anime.rss",
+        "language": "ru",
+        "category": "anime",
+        "is_official": False,
+        "hosts": ["kg-portal.ru", "www.kg-portal.ru"],
     },
 ]
 
@@ -135,6 +143,27 @@ def fetch_bytes(url: str) -> bytes:
     return data
 
 
+def media_from_entry(node: ET.Element) -> tuple[str, str]:
+    image_url = ''
+    video_url = ''
+    for child in node.iter():
+        tag = local_name(child.tag)
+        candidate = child.attrib.get('url') or child.attrib.get('href') or ''
+        mime = (child.attrib.get('type') or '').lower()
+        medium = (child.attrib.get('medium') or '').lower()
+        if not candidate or urlparse(candidate).scheme != 'https':
+            continue
+        if mime.startswith('video/') or medium == 'video':
+            video_url = video_url or candidate
+        elif mime.startswith('image/') or tag == 'thumbnail':
+            image_url = image_url or candidate
+    if not image_url:
+        description = child_text(node, {'description', 'summary', 'encoded', 'content'})
+        match = re.search(r'<img\\b[^>]*?src=[\"\\'](https://[^\"\\']+)[\"\\']', description, re.IGNORECASE)
+        if match:
+            image_url = html.unescape(match.group(1))
+    return image_url[:2000], video_url[:2000]
+
 def parse_feed(source: dict) -> list[dict]:
     if not host_allowed(source["feed_url"], source["hosts"]):
         raise ValueError("feed URL is outside its official host allowlist")
@@ -151,15 +180,19 @@ def parse_feed(source: dict) -> list[dict]:
             continue
         if not title or not link or not host_allowed(link, source["hosts"]):
             continue
+        image_url, video_url = media_from_entry(node)
         result.append({
             "source_name": source["name"],
             "source_url": link,
             "canonical_url": link,
             "source_language": source["language"],
+            "category": source.get("category", "world"),
             "title": plain_text(title)[:400],
             "summary": plain_text(description)[:MAX_TEXT],
             "published_at": parse_date(published),
-            "is_official": True,
+            "is_official": bool(source.get("is_official", False)),
+            "media_url": video_url or image_url,
+            "media_type": "video" if video_url else ("photo" if image_url else ""),
         })
     return result
 
@@ -197,8 +230,8 @@ def submit_item(worker_url: str, secret: str, item: dict) -> dict:
         "body_original": summary,
         "title_ru": title if language == "ru" else "",
         "body_ru": summary if language == "ru" else "",
-        "title_uz": title if language == "uz" else "",
-        "body_uz": summary if language == "uz" else "",
+        "title_uz": "",
+        "body_uz": "",
         "legal_risk": risk,
         "legal_reasons": reasons,
     }
