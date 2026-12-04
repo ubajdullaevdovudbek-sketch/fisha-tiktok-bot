@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.news_scanner import ET, SOURCES, host_allowed, legal_screen, media_from_entry, plain_text
+from scripts.news_scanner import ET, SOURCES, host_allowed, is_recent, legal_screen, media_from_entry, plain_text
 
 
 class NewsScannerTests(unittest.TestCase):
@@ -19,6 +19,10 @@ class NewsScannerTests(unittest.TestCase):
         names = {source["name"] for source in SOURCES}
         self.assertTrue(any("Kun.uz" in name for name in names))
         self.assertTrue(any("аниме" in name.lower() for name in names))
+
+    def test_stale_feed_items_are_filtered(self):
+        self.assertFalse(is_recent("Mon, 01 Jan 2001 00:00:00 GMT"))
+        self.assertTrue(is_recent(""))
 
     def test_html_is_reduced_to_plain_text(self):
         self.assertEqual(plain_text("<p>Привет <b>мир</b></p>"), "Привет мир")
