@@ -171,7 +171,8 @@ async function handleTelegram(request, env) {
         const footer = Number(item.is_official) === 1
           ? "\n\nИсточник: " + String(item.source_name || "Официальный источник").slice(0, 180) + "\nОригинал: " + String(item.source_url).slice(0, 900)
           : "\n\n⚠️ НЕОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ. Это сообщение СМИ или тематического издания, а не официальное заявление госоргана/правообладателя.";
-        const post = ("📰 FISHA NEWS\n\n" + sections.join("\n\n──────────\n\n") + footer).slice(0, 4000);
+        const categoryLabel = item.category === "anime" ? "🎌 АНИМЕ И МАНГА" : item.category === "uzbekistan" ? "🇺🇿 УЗБЕКИСТАН" : "🌍 МИРОВЫЕ НОВОСТИ";
+        const post = ("📰 FISHA NEWS · " + categoryLabel + "\n\n" + sections.join("\n\n──────────\n\n") + footer).slice(0, 4000);
         const channelId = env.CHANNEL_ID || "@zadrot1705";
         const mediaUrl = String(item.media_url || "");
         if (mediaUrl && /^https:\/\//i.test(mediaUrl)) {
@@ -589,8 +590,9 @@ async function api(request, env, path) {
       : "⚠️ НЕОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ. Это сообщение СМИ или тематического издания, а не официальное заявление госоргана/правообладателя. Источник скрыт по настройке.";
     const riskLabel = "ЮРИДИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ: " + risk.toUpperCase() +
       (reasons ? "\n" + reasons : "\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
+    const categoryLabel = row.category === "anime" ? "🎌 АНИМЕ И МАНГА" : row.category === "uzbekistan" ? "🇺🇿 УЗБЕКИСТАН" : "🌍 МИРОВЫЕ НОВОСТИ";
     const mediaNote = row.media_url ? "\n\n📎 К новости найдено вложение: " + (row.media_type === "video" ? "видео" : "фотография") : "";
-    const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\n\n" + sections.join("\n\n──────────\n\n") +
+    const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\n" + categoryLabel + "\n\n" + sections.join("\n\n──────────\n\n") +
       "\n\n" + sourceLabel + "\n\n" + riskLabel + mediaNote +
       "\n\nОфициальная публикация источника не означает независимую проверку каждого утверждения.").slice(0, 3900);
     const keyboard = [[
