@@ -573,7 +573,7 @@ async function api(request, env, path) {
       (reasons ? "\n" + reasons : "\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
     const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\n\n" + sections.join("\n\n──────────\n\n") +
       "\n\n" + sourceLabel + "\n\n" + riskLabel +
-      "\n\nОфициальная страница будет повторно проверена при подтверждении публикации.").slice(0, 3900);
+      "\n\nОфициальная страница будет повторно проверена при подтверждении публикации. Официальный статус сайта не означает, что каждое утверждение в статье независимо подтверждено.").slice(0, 3900);
     await telegram(env, "sendMessage", {
       chat_id: env.OWNER_ID, text: messageText, disable_web_page_preview: true,
       reply_markup: { inline_keyboard: [[
