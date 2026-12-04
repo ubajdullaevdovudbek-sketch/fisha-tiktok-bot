@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.news_scanner import host_allowed, legal_screen, plain_text
+from scripts.news_scanner import ET, host_allowed, legal_screen, media_from_entry, plain_text
 
 
 class NewsScannerTests(unittest.TestCase):
@@ -14,6 +14,16 @@ class NewsScannerTests(unittest.TestCase):
 
     def test_html_is_reduced_to_plain_text(self):
         self.assertEqual(plain_text("<p>Привет <b>мир</b></p>"), "Привет мир")
+
+    def test_rss_media_extraction_keeps_https_images_and_videos(self):
+        entry = ET.fromstring(
+            '<item><media:thumbnail xmlns:media="urn:media" url="https://cdn.example/image.jpg"/>'
+            '<media:content xmlns:media="urn:media" url="https://cdn.example/clip.mp4" medium="video"/>'
+            '</item>'
+        )
+        image_url, video_url = media_from_entry(entry)
+        self.assertEqual(image_url, "https://cdn.example/image.jpg")
+        self.assertEqual(video_url, "https://cdn.example/clip.mp4")
 
     def test_legal_screen_warns_about_accusations(self):
         risk, reasons = legal_screen("Чиновник обвиняется в мошенничестве", "")
