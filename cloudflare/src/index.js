@@ -549,7 +549,8 @@ async function api(request, env, path) {
     try { sourceUrl = new URL(sourceUrlText); canonical = new URL(canonicalUrl); }
     catch { return json({ ok: false, error: "Invalid news URL" }, 400); }
     const allowed = u => u.protocol === "https:" && officialHosts.some(h => u.hostname.toLowerCase() === h || u.hostname.toLowerCase().endsWith("." + h));
-    if (!allowed(sourceUrl) || !allowed(canonical)) return json({ ok: false, error: "News source is not in the official-source allowlist" }, 400);
+    if (sourceUrl.protocol !== "https:" || canonical.protocol !== "https:") return json({ ok: false, error: "News URLs must use HTTPS" }, 400);
+    if (isOfficial && (!allowed(sourceUrl) || !allowed(canonical))) return json({ ok: false, error: "Official news source is not in the allowlist" }, 400);
     if (!String(body.title_ru || body.title_uz || "").trim()) return json({ ok: false, error: "News title is required" }, 400);
     const risk = ["low", "medium", "high", "critical"].includes(String(body.legal_risk)) ? String(body.legal_risk) : "medium";
     const reasons = Array.isArray(body.legal_reasons) ? body.legal_reasons.map(x => String(x).slice(0, 300)).slice(0, 6).join("\\n") : "";
