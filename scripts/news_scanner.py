@@ -193,6 +193,8 @@ def submit_item(worker_url: str, secret: str, item: dict) -> dict:
     risk, reasons = legal_screen(title, summary)
     payload = {
         **item,
+        "title_original": title,
+        "body_original": summary,
         "title_ru": title if language == "ru" else "",
         "body_ru": summary if language == "ru" else "",
         "title_uz": title if language == "uz" else "",
