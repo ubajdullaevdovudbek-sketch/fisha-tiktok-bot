@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS news_items (
   source_url TEXT NOT NULL,
   is_official INTEGER NOT NULL DEFAULT 0 CHECK (is_official IN (0, 1)),
   source_language TEXT NOT NULL DEFAULT 'unknown',
+  title_original TEXT NOT NULL DEFAULT '',
+  body_original TEXT NOT NULL DEFAULT '',
   title_ru TEXT NOT NULL DEFAULT '',
   body_ru TEXT NOT NULL DEFAULT '',
   title_uz TEXT NOT NULL DEFAULT '',
