@@ -582,10 +582,8 @@ async function api(request, env, path) {
     if (!inserted.meta?.changes) return json({ ok: true, created: false, duplicate: true });
     const row = await env.DB.prepare("SELECT * FROM news_items WHERE canonical_url=?").bind(canonicalUrl).first();
     const sections = [];
-    if (row.title_ru || row.body_ru) sections.push("🇷🇺 РУССКИЙ\n" + [row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
-    if (row.title_uz || row.body_uz) sections.push("🇺🇿 O‘ZBEKCHA\n" + [row.title_uz, row.body_uz].filter(Boolean).join("\n\n"));
-    if (row.source_language === "en" && (row.title_original || row.body_original)) sections.push("🌐 ОРИГИНАЛ (EN)\n" + [row.title_original, row.body_original].filter(Boolean).join("\n\n"));
-    if (row.source_language === "en") sections.push("🌐 ОРИГИНАЛ (EN)\n" + [row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
+    if (row.title_ru || row.body_ru) sections.push([row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
+    if (!sections.length && row.title_original) sections.push(row.title_original);
     const sourceLabel = isOfficial
       ? "✅ ОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ ИСТОЧНИКА\nИсточник: " + sourceName + "\nОригинал: " + sourceUrlText
       : "⚠️ НЕОФИЦИАЛЬНАЯ ИНФОРМАЦИЯ. Официальное подтверждение не найдено. Источник не указывается.";
