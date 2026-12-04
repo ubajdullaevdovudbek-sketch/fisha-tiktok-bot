@@ -140,6 +140,9 @@ def parse_feed(source: dict) -> list[dict]:
         link = entry_link(node)
         description = child_text(node, {"description", "summary", "encoded", "content"})
         published = child_text(node, {"pubdate", "published", "updated", "date"})
+        category = child_text(node, {"category"}).strip().lower()
+        if category in {"объявления", "эълонлар", "announcements"}:
+            continue
         if not title or not link or not host_allowed(link, source["hosts"]):
             continue
         result.append({
