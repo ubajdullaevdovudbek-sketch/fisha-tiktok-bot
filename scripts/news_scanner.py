@@ -45,10 +45,16 @@ SOURCES = [
         "hosts": ["uza.uz", "www.uza.uz"],
     },
     {
-        "name": "United Nations News",
-        "feed_url": "https://news.un.org/feed/subscribe/ru/news/all/rss.xml",
+        "name": "Новости ООН — официальный аудиодайджест",
+        "feed_url": "https://news.un.org/feed/subscribe/ru/audio-product/all/audio-rss.xml",
         "language": "ru",
         "hosts": ["news.un.org"],
+    },
+    {
+        "name": "NASA — официальные пресс-релизы",
+        "feed_url": "https://www.nasa.gov/news-release/feed/",
+        "language": "en",
+        "hosts": ["nasa.gov", "www.nasa.gov"],
     },
 ]
 
