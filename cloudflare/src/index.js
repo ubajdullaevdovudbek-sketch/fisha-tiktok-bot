@@ -169,6 +169,7 @@ async function handleTelegram(request, env) {
         const sections = [];
         if (item.title_ru || item.body_ru) sections.push("🇷🇺 РУССКИЙ\n" + [item.title_ru, item.body_ru].filter(Boolean).join("\n\n"));
         if (item.title_uz || item.body_uz) sections.push("🇺🇿 O‘ZBEKCHA\n" + [item.title_uz, item.body_uz].filter(Boolean).join("\n\n"));
+        if (item.source_language === "en" && (item.title_original || item.body_original)) sections.push("🌐 ОРИГИНАЛ (EN)\n" + [item.title_original, item.body_original].filter(Boolean).join("\n\n"));
         if (item.source_language === "en") sections.push("🌐 ОРИГИНАЛ (EN)\n" + [item.title_ru, item.body_ru].filter(Boolean).join("\n\n"));
         if (!sections.length) throw new Error("Нет текста новости для публикации");
         const footer = Number(item.is_official) === 1
@@ -550,7 +551,7 @@ async function api(request, env, path) {
     const sourceName = String(body.source_name || "Источник не указан").slice(0, 200);
     const isOfficial = body.is_official === true || body.is_official === 1;
     const sourceLanguage = String(body.source_language || "unknown").slice(0, 8);
-    const officialHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org"];
+    const officialHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org", "nasa.gov", "www.nasa.gov"];
     let sourceUrl, canonical;
     try { sourceUrl = new URL(sourceUrlText); canonical = new URL(canonicalUrl); }
     catch { return json({ ok: false, error: "Invalid news URL" }, 400); }
@@ -561,8 +562,9 @@ async function api(request, env, path) {
     const risk = ["low", "medium", "high", "critical"].includes(String(body.legal_risk)) ? String(body.legal_risk) : "medium";
     const reasons = Array.isArray(body.legal_reasons) ? body.legal_reasons.map(x => String(x).slice(0, 300)).slice(0, 6).join("\\n") : "";
     const inserted = await env.DB.prepare(
-      "INSERT OR IGNORE INTO news_items(canonical_url, source_name, source_url, is_official, source_language, title_ru, body_ru, title_uz, body_uz, published_at, legal_risk, legal_reasons) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT OR IGNORE INTO news_items(canonical_url, source_name, source_url, is_official, source_language, title_original, body_original, title_ru, body_ru, title_uz, body_uz, published_at, legal_risk, legal_reasons) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).bind(canonicalUrl, sourceName, sourceUrlText, isOfficial ? 1 : 0, sourceLanguage,
+      String(body.title_original || "").slice(0, 500), String(body.body_original || "").slice(0, 2600),
       String(body.title_ru || "").slice(0, 500), String(body.body_ru || "").slice(0, 2600),
       String(body.title_uz || "").slice(0, 500), String(body.body_uz || "").slice(0, 2600),
       body.published_at ? String(body.published_at).slice(0, 64) : null, risk, reasons).run();
@@ -571,6 +573,7 @@ async function api(request, env, path) {
     const sections = [];
     if (row.title_ru || row.body_ru) sections.push("🇷🇺 РУССКИЙ\n" + [row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
     if (row.title_uz || row.body_uz) sections.push("🇺🇿 O‘ZBEKCHA\n" + [row.title_uz, row.body_uz].filter(Boolean).join("\n\n"));
+    if (row.source_language === "en" && (row.title_original || row.body_original)) sections.push("🌐 ОРИГИНАЛ (EN)\n" + [row.title_original, row.body_original].filter(Boolean).join("\n\n"));
     if (row.source_language === "en") sections.push("🌐 ОРИГИНАЛ (EN)\n" + [row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
     const sourceLabel = isOfficial
       ? "✅ ОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ ИСТОЧНИКА\nИсточник: " + sourceName + "\nОригинал: " + sourceUrlText
