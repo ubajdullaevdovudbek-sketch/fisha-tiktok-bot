@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  scan-official-news:
+  scan-news-feeds:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -36,7 +36,7 @@ jobs:
           curl -fsS "$WORKER_URL/health" | jq -e '.ok == true' >/dev/null
           echo "worker_api_url=$WORKER_URL" >> "$GITHUB_OUTPUT"
 
-      - name: Poll official feeds and submit pending drafts
+      - name: Poll configured Russian-language news feeds and submit pending drafts
         env:
           WORKER_API_URL: ${{ steps.worker.outputs.worker_api_url }}
           WORKER_API_SECRET: ${{ secrets.WORKER_API_SECRET }}
