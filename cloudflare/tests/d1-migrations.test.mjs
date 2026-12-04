@@ -88,6 +88,9 @@ test("ordered migrations on a legacy D1 keep the existing video and add the new 
 
     const newsColumns = await columnNames(db, "news_items");
     assert.ok(newsColumns.includes("canonical_url"));
+    assert.ok(newsColumns.includes("category"));
+    assert.ok(newsColumns.includes("media_url"));
+    assert.ok(newsColumns.includes("media_type"));
     assert.ok(newsColumns.includes("title_original"));
     assert.ok(newsColumns.includes("body_original"));
     assert.ok(newsColumns.includes("legal_risk"));
