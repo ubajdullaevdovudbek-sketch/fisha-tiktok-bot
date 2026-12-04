@@ -11,6 +11,7 @@ const migrationFiles = [
   "0004_photo_album_progress.sql",
   "0005_photo_batch_reconciliation.sql",
   "0006_video_retry_and_dedupe.sql",
+  "0007_news_items.sql",
 ].map((name) => new URL(`../migrations/${name}`, import.meta.url));
 
 async function runSql(db, file) {
