@@ -577,7 +577,7 @@ async function api(request, env, path) {
     await telegram(env, "sendMessage", {
       chat_id: env.OWNER_ID, text: messageText, disable_web_page_preview: true,
       reply_markup: { inline_keyboard: [[
-        { text: risk === "low" ? "Опубликовать" : "Прочитал предупреждение", callback_data: `news:approve:${row.id}` },
+        { text: risk === "low" ? "Опубликовать" : "Проверить предупреждение", callback_data: `news:approve:${row.id}` },
         { text: "Отклонить", callback_data: `news:reject:${row.id}` },
       ]] },
     });
