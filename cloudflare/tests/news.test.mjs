@@ -130,3 +130,14 @@ test("Russian-only non-official news is sent privately with available photo and 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("news intake rejects non-Russian-only source items", async () => {
+  const response = await worker.fetch(request({
+    ...base,
+    title_ru: "",
+    title_original: "English-only headline",
+    source_language: "en",
+  }), { WORKER_API_SECRET: "worker-secret" });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "Russian news title is required");
+});
