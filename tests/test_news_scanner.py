@@ -25,6 +25,11 @@ class NewsScannerTests(unittest.TestCase):
         self.assertEqual(risk, "medium")
         self.assertTrue(reasons)
 
+    def test_uzbek_accusation_gets_a_legal_warning(self):
+        risk, reasons = legal_screen("Shaxs firibgarlikda ayblanmoqda", "")
+        self.assertEqual(risk, "high")
+        self.assertTrue(reasons)
+
     def test_normal_item_has_no_warning(self):
         risk, reasons = legal_screen("Открылась новая научная лаборатория", "")
         self.assertEqual(risk, "low")
