@@ -159,7 +159,7 @@ async function handleTelegram(request, env) {
       try {
         if (Number(item.is_official) === 1) {
           const sourceUrl = new URL(String(item.source_url || ""));
-          const allowedHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org"];
+          const allowedHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org", "nasa.gov", "www.nasa.gov"];
           const isAllowed = u => u.protocol === "https:" && allowedHosts.some(h => u.hostname.toLowerCase() === h || u.hostname.toLowerCase().endsWith("." + h));
           if (!isAllowed(sourceUrl)) throw new Error("Официальный домен не прошёл повторную проверку");
           const sourceResponse = await fetch(sourceUrl.toString(), { redirect: "follow" });
