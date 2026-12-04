@@ -111,7 +111,7 @@ async function handleTelegram(request, env) {
   }
 
   if (callback) {
-    const newsMatch = /^news:(approve|confirm|reject):(\\d+)$/.exec(String(callback.data || ""));
+    const newsMatch = /^news:(approve|confirm|reject):(\d+)$/.exec(String(callback.data || ""));
     if (newsMatch) {
       const action = newsMatch[1];
       const newsId = Number(newsMatch[2]);
@@ -185,7 +185,7 @@ async function handleTelegram(request, env) {
       }
     }
 
-    const match = /^publish:(\\d+)$/.exec(String(callback.data || ""));
+    const match = /^publish:(\d+)$/.exec(String(callback.data || ""));
     if (!match) {
       await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Неизвестная команда" });
       return json({ ok: true });
