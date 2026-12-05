@@ -43,7 +43,7 @@ SOURCES = [
     },
     {
         "name": "Kun.uz — русская лента",
-        "feed_url": "https://kun.uz/ru/rss",
+        "feed_url": "https://kun.uz/news/rss?lang=ru",
         "language": "ru",
         "category": "uzbekistan",
         "is_official": False,
@@ -83,7 +83,7 @@ SOURCES = [
     },
     {
         "name": "Новости ООН — официальный аудиодайджест",
-        "feed_url": "https://news.un.org/feed/subscribe/ru/audio-product/all/audio-rss.xml",
+        "feed_url": "https://news.un.org/feed/subscribe/ru/news/all/rss.xml",
         "language": "ru",
         "category": "world",
         "is_official": True,
