@@ -19,7 +19,6 @@ class NewsScannerTests(unittest.TestCase):
         names = {source["name"] for source in SOURCES}
         self.assertTrue(any("Kun.uz" in name for name in names))
         self.assertTrue(any("аниме" in name.lower() for name in names))
-        feeds = {source["name"]: source["feed_url"] for source in SOURCES}
         kun = next(source for source in SOURCES if "Kun.uz" in source["name"])
         un = next(source for source in SOURCES if "ООН" in source["name"])
         self.assertEqual(kun["feed_url"], "https://kun.uz/news/rss?lang=ru")
