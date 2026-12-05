@@ -24,6 +24,50 @@ async function reply(env, chatId, text, replyMarkup) {
   });
 }
 
+async function sendNewsReview(env, row) {
+  const isOfficial = Number(row.is_official) === 1;
+  const risk = ["low", "medium", "high", "critical"].includes(String(row.legal_risk))
+    ? String(row.legal_risk) : "medium";
+  const reasons = String(row.legal_reasons || "");
+  const sections = [];
+  if (row.title_ru || row.body_ru) {
+    sections.push([row.title_ru, row.body_ru].filter(Boolean).join("\\n\\n"));
+  }
+  if (!sections.length && row.title_original) sections.push(row.title_original);
+  const sourceLabel = isOfficial
+    ? "✅ ОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ ИСТОЧНИКА\\nИсточник: " + String(row.source_name || "").slice(0, 180) + "\\nОригинал: " + String(row.source_url || "").slice(0, 900)
+    : "⚠️ НЕОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ. Это сообщение СМИ или тематического издания, а не официальное заявление госоргана/правообладателя. Источник скрыт по настройке.";
+  const riskLabel = "ЮРИДИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ: " + risk.toUpperCase() +
+    (reasons ? "\\n" + reasons : "\\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
+  const categoryLabel = row.category === "anime" ? "🎌 АНИМЕ И МАНГА" : row.category === "uzbekistan" ? "🇺🇿 УЗБЕКИСТАН" : "🌍 МИРОВЫЕ НОВОСТИ";
+  const mediaNote = row.media_url ? "\\n\\n📎 К новости найдено вложение: " + (row.media_type === "video" ? "видео" : "фотография") : "";
+  const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\\n" + categoryLabel + "\\n\\n" + sections.join("\\n\\n──────────\\n\\n") +
+    "\\n\\n" + sourceLabel + "\\n\\n" + riskLabel + mediaNote +
+    "\\n\\nОфициальная публикация источника не означает независимую проверку каждого утверждения.").slice(0, 3900);
+  const keyboard = [[
+    { text: risk === "low" ? "Опубликовать" : "Проверить предупреждение", callback_data: "news:approve:" + row.id },
+    { text: "Отклонить", callback_data: "news:reject:" + row.id },
+  ]];
+  if (row.media_url && /^https:\\/\\//i.test(String(row.media_url))) {
+    try {
+      const isVideo = row.media_type === "video";
+      await telegram(env, isVideo ? "sendVideo" : "sendPhoto", {
+        chat_id: env.OWNER_ID, [isVideo ? "video" : "photo"]: row.media_url,
+        caption: String(row.title_ru || "").slice(0, 900),
+      });
+    } catch (mediaError) {
+      console.warn("News preview media unavailable; review text will be sent with link preview:", mediaError);
+    }
+  }
+  await telegram(env, "sendMessage", {
+    chat_id: env.OWNER_ID, text: messageText, disable_web_page_preview: false,
+    reply_markup: { inline_keyboard: keyboard },
+  });
+  await env.DB.prepare(
+    "UPDATE news_items SET review_sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'"
+  ).bind(row.id).run();
+}
+
 async function dispatchPublisher(env) {
   if (!env.GITHUB_ACTIONS_TOKEN) return { dispatched: false, reason: "token_missing" };
   try {
@@ -160,7 +204,7 @@ async function handleTelegram(request, env) {
           const allowedHosts = ["uza.uz", "www.uza.uz", "president.uz", "www.president.uz", "news.un.org", "nasa.gov", "www.nasa.gov"];
           const isAllowed = u => u.protocol === "https:" && allowedHosts.some(h => u.hostname.toLowerCase() === h || u.hostname.toLowerCase().endsWith("." + h));
           if (!isAllowed(sourceUrl)) throw new Error("Официальный домен не прошёл повторную проверку");
-          const sourceResponse = await fetch(sourceUrl.toString(), { redirect: "follow" });
+          const sourceResponse = await fetch(sourceUrl.toString(), { redirect: "manual" });
           const finalUrl = new URL(sourceResponse.url || sourceUrl.toString());
           if (!sourceResponse.ok || !isAllowed(finalUrl)) throw new Error("Официальная страница недоступна или перенаправляет на другой домен");
         }
@@ -580,40 +624,16 @@ async function api(request, env, path) {
       "", "",
       String(body.media_url || "").slice(0, 2000), ["photo", "video"].includes(String(body.media_type)) ? String(body.media_type) : "",
       body.published_at ? String(body.published_at).slice(0, 64) : null, risk, reasons).run();
-    if (!inserted.meta?.changes) return json({ ok: true, created: false, duplicate: true });
-    const row = await env.DB.prepare("SELECT * FROM news_items WHERE canonical_url=?").bind(canonicalUrl).first();
-    const sections = [];
-    if (row.title_ru || row.body_ru) sections.push([row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
-    if (!sections.length && row.title_original) sections.push(row.title_original);
-    const sourceLabel = isOfficial
-      ? "✅ ОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ ИСТОЧНИКА\nИсточник: " + sourceName + "\nОригинал: " + sourceUrlText
-      : "⚠️ НЕОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ. Это сообщение СМИ или тематического издания, а не официальное заявление госоргана/правообладателя. Источник скрыт по настройке.";
-    const riskLabel = "ЮРИДИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ: " + risk.toUpperCase() +
-      (reasons ? "\n" + reasons : "\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
-    const categoryLabel = row.category === "anime" ? "🎌 АНИМЕ И МАНГА" : row.category === "uzbekistan" ? "🇺🇿 УЗБЕКИСТАН" : "🌍 МИРОВЫЕ НОВОСТИ";
-    const mediaNote = row.media_url ? "\n\n📎 К новости найдено вложение: " + (row.media_type === "video" ? "видео" : "фотография") : "";
-    const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\n" + categoryLabel + "\n\n" + sections.join("\n\n──────────\n\n") +
-      "\n\n" + sourceLabel + "\n\n" + riskLabel + mediaNote +
-      "\n\nОфициальная публикация источника не означает независимую проверку каждого утверждения.").slice(0, 3900);
-    const keyboard = [[
-      { text: risk === "low" ? "Опубликовать" : "Проверить предупреждение", callback_data: "news:approve:" + row.id },
-      { text: "Отклонить", callback_data: "news:reject:" + row.id },
-    ]];
-    if (row.media_url && /^https:\/\//i.test(String(row.media_url))) {
-      try {
-        const isVideo = row.media_type === 'video';
-        await telegram(env, isVideo ? 'sendVideo' : 'sendPhoto', {
-          chat_id: env.OWNER_ID, [isVideo ? "video" : "photo"]: row.media_url,
-          caption: String(row.title_ru || "").slice(0, 900),
-        });
-      } catch (mediaError) {
-        console.warn("News preview media unavailable; review text will be sent with link preview:", mediaError);
+    if (!inserted.meta?.changes) {
+      const existing = await env.DB.prepare("SELECT * FROM news_items WHERE canonical_url=?").bind(canonicalUrl).first();
+      if (existing && existing.status === "pending" && !existing.review_sent_at) {
+        await sendNewsReview(env, existing);
+        return json({ ok: true, created: false, review_resent: true, id: existing.id });
       }
+      return json({ ok: true, created: false, duplicate: true });
     }
-    await telegram(env, "sendMessage", {
-      chat_id: env.OWNER_ID, text: messageText, disable_web_page_preview: false,
-      reply_markup: { inline_keyboard: keyboard },
-    });
+    const row = await env.DB.prepare("SELECT * FROM news_items WHERE canonical_url=?").bind(canonicalUrl).first();
+    await sendNewsReview(env, row);
     return json({ ok: true, created: true, id: row.id });
   }
 
