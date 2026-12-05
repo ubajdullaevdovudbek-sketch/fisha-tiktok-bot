@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/news.yml"
+      - "scripts/news_scanner.py"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
