@@ -1,11 +1,10 @@
 name: deploy-paired-audio-worker
 
 on:
-  push:
+  workflow_run:
+    workflows: ["migrate-cloudflare-d1"]
+    types: [completed]
     branches: [main]
-    paths:
-      - "cloudflare/src/index.js"
-      - ".github/workflows/deploy-paired-audio-worker.yml"
 
 permissions:
   contents: read
@@ -16,6 +15,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -45,7 +45,7 @@ jobs:
           set -euo pipefail
           CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"
           export CLOUDFLARE_API_TOKEN
-          SQL="SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name IN ('publishing_started_at','album_next_offset','album_pending_offset','album_total_count','attempt_count','next_attempt_at','source_key','tiktok_video_id')) = 8 AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='audio_jobs') THEN 'SCHEMA_READY' ELSE 'SCHEMA_NOT_READY' END AS release_gate;"
+          SQL="SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name IN ('publishing_started_at','album_next_offset','album_pending_offset','album_total_count','attempt_count','next_attempt_at','source_key','tiktok_video_id')) = 8 AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='audio_jobs') AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='news_items') AND (SELECT COUNT(*) FROM pragma_table_info('news_items') WHERE name='review_sent_at') = 1 THEN 'SCHEMA_READY' ELSE 'SCHEMA_NOT_READY' END AS release_gate;"
           OUTPUT="$(npx --yes wrangler@4 d1 execute fisha-tiktok-queue --remote --command "$SQL" 2>&1)"
           printf '%s\n' "$OUTPUT"
           if ! grep -q 'SCHEMA_READY' <<<"$OUTPUT"; then
