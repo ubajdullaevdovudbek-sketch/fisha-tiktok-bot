@@ -31,24 +31,24 @@ async function sendNewsReview(env, row) {
   const reasons = String(row.legal_reasons || "");
   const sections = [];
   if (row.title_ru || row.body_ru) {
-    sections.push([row.title_ru, row.body_ru].filter(Boolean).join("\\n\\n"));
+    sections.push([row.title_ru, row.body_ru].filter(Boolean).join("\n\n"));
   }
   if (!sections.length && row.title_original) sections.push(row.title_original);
   const sourceLabel = isOfficial
-    ? "✅ ОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ ИСТОЧНИКА\\nИсточник: " + String(row.source_name || "").slice(0, 180) + "\\nОригинал: " + String(row.source_url || "").slice(0, 900)
+    ? "✅ ОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ ИСТОЧНИКА\nИсточник: " + String(row.source_name || "").slice(0, 180) + "\nОригинал: " + String(row.source_url || "").slice(0, 900)
     : "⚠️ НЕОФИЦИАЛЬНАЯ ПУБЛИКАЦИЯ. Это сообщение СМИ или тематического издания, а не официальное заявление госоргана/правообладателя. Источник скрыт по настройке.";
   const riskLabel = "ЮРИДИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ: " + risk.toUpperCase() +
-    (reasons ? "\\n" + reasons : "\\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
+    (reasons ? "\n" + reasons : "\nАвтоматическая проверка не обнаружила явных признаков риска, но это не юридическая гарантия.");
   const categoryLabel = row.category === "anime" ? "🎌 АНИМЕ И МАНГА" : row.category === "uzbekistan" ? "🇺🇿 УЗБЕКИСТАН" : "🌍 МИРОВЫЕ НОВОСТИ";
-  const mediaNote = row.media_url ? "\\n\\n📎 К новости найдено вложение: " + (row.media_type === "video" ? "видео" : "фотография") : "";
-  const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\\n" + categoryLabel + "\\n\\n" + sections.join("\\n\\n──────────\\n\\n") +
-    "\\n\\n" + sourceLabel + "\\n\\n" + riskLabel + mediaNote +
-    "\\n\\nОфициальная публикация источника не означает независимую проверку каждого утверждения.").slice(0, 3900);
+  const mediaNote = row.media_url ? "\n\n📎 К новости найдено вложение: " + (row.media_type === "video" ? "видео" : "фотография") : "";
+  const messageText = ("📰 FISHA NEWS — НОВОСТЬ НА ПРОВЕРКУ\n" + categoryLabel + "\n\n" + sections.join("\n\n──────────\n\n") +
+    "\n\n" + sourceLabel + "\n\n" + riskLabel + mediaNote +
+    "\n\nОфициальная публикация источника не означает независимую проверку каждого утверждения.").slice(0, 3900);
   const keyboard = [[
     { text: risk === "low" ? "Опубликовать" : "Проверить предупреждение", callback_data: "news:approve:" + row.id },
     { text: "Отклонить", callback_data: "news:reject:" + row.id },
   ]];
-  if (row.media_url && /^https:\\/\\//i.test(String(row.media_url))) {
+  if (row.media_url && /^https:\/\//i.test(String(row.media_url))) {
     try {
       const isVideo = row.media_type === "video";
       await telegram(env, isVideo ? "sendVideo" : "sendPhoto", {
