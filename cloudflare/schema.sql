@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS news_items (
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'publishing', 'published', 'rejected', 'uncertain')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   reviewed_at TEXT,
+  review_sent_at TEXT,
   sent_at TEXT,
   error TEXT
 );
