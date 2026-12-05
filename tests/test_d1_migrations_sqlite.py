@@ -17,6 +17,7 @@ MIGRATIONS = [
     MIGRATIONS_DIR / "0005_photo_batch_reconciliation.sql",
     MIGRATIONS_DIR / "0006_video_retry_and_dedupe.sql",
     MIGRATIONS_DIR / "0007_news_items.sql",
+    MIGRATIONS_DIR / "0008_news_review_delivery.sql",
 ]
 
 
@@ -124,6 +125,9 @@ class D1MigrationSqliteTests(unittest.TestCase):
             row[1] for row in self.db.execute("PRAGMA index_list(audio_jobs)").fetchall()
         }
         self.assertIn("idx_audio_jobs_queue", audio_indexes)
+
+        news_columns = {row[1] for row in self.db.execute("PRAGMA table_info(news_items)")}
+        self.assertIn("review_sent_at", news_columns)
 
     def test_video_source_key_is_unique_and_existing_rows_are_not_backfilled(self):
         self.migrate()
