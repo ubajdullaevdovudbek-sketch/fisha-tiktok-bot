@@ -1,6 +1,10 @@
 name: migrate-cloudflare-d1
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/migrate-cloudflare-d1.yml"
   workflow_dispatch:
     inputs:
       confirm_production_migrations:
@@ -18,7 +22,7 @@ concurrency:
 
 jobs:
   migrate:
-    if: github.ref == 'refs/heads/main' && inputs.confirm_production_migrations == true
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.confirm_production_migrations == true)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
