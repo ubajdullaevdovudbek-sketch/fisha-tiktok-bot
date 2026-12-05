@@ -66,14 +66,60 @@ test("official news duplicate is acknowledged without sending another review mes
       OWNER_ID: "100",
       BOT_TOKEN: "test-token",
       DB: {
-        prepare() {
-          return { bind() { return this; }, async run() { return { meta: { changes: 0 } }; } };
+        prepare(sql) {
+          return {
+            bind() { return this; },
+            async run() { return { meta: { changes: 0 } }; },
+            async first() {
+              return { id: 5, status: "pending", review_sent_at: "2026-12-04T05:00:00Z" };
+            },
+          };
         },
       },
     });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true, created: false, duplicate: true });
     assert.equal(telegramCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("duplicate pending news retries private review when the first notification failed", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const method = String(url).split("/").pop();
+    calls.push({ method, payload: JSON.parse(options.body || "{}") });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: calls.length } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    const row = {
+      id: 91, title_ru: "Проверка повторной доставки", body_ru: "Описание",
+      title_original: "Проверка повторной доставки", source_name: "UzA",
+      source_url: "https://uza.uz/ru/posts/test_123", is_official: 1,
+      category: "uzbekistan", legal_risk: "low", legal_reasons: "",
+      media_url: "", media_type: "", status: "pending", review_sent_at: null,
+    };
+    const response = await worker.fetch(request(base), {
+      WORKER_API_SECRET: "worker-secret", OWNER_ID: "100", BOT_TOKEN: "test-token",
+      DB: {
+        prepare() {
+          return {
+            bind() { return this; },
+            async run() { return { meta: { changes: 0 } }; },
+            async first() { return row; },
+          };
+        },
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, created: false, review_resent: true, id: 91 });
+    assert.equal(calls.filter((call) => call.method === "sendMessage").length, 1);
+    assert.match(calls.find((call) => call.method === "sendMessage").payload.text, /Проверка повторной доставки/);
   } finally {
     globalThis.fetch = originalFetch;
   }
