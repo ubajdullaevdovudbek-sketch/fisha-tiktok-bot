@@ -20,9 +20,7 @@ class NewsScannerTests(unittest.TestCase):
         self.assertTrue(any("Kun.uz" in name for name in names))
         self.assertTrue(any("аниме" in name.lower() for name in names))
         kun = next(source for source in SOURCES if "Kun.uz" in source["name"])
-        un = next(source for source in SOURCES if "ООН" in source["name"])
         self.assertEqual(kun["feed_url"], "https://kun.uz/news/rss?lang=ru")
-        self.assertEqual(un["feed_url"], "https://news.un.org/feed/subscribe/ru/news/all/rss.xml")
 
     def test_stale_feed_items_are_filtered(self):
         self.assertFalse(is_recent("Mon, 01 Jan 2001 00:00:00 GMT"))

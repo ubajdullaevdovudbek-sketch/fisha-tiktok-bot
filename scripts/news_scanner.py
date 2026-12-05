@@ -82,14 +82,6 @@ SOURCES = [
         "hosts": ["dw.com", "www.dw.com", "rss.dw.com"],
     },
     {
-        "name": "Новости ООН — официальный аудиодайджест",
-        "feed_url": "https://news.un.org/feed/subscribe/ru/news/all/rss.xml",
-        "language": "ru",
-        "category": "world",
-        "is_official": True,
-        "hosts": ["news.un.org"],
-    },
-    {
         "name": "КГ-Портал — новости аниме и манги",
         "feed_url": "https://kg-portal.ru/rss/news_anime.rss",
         "language": "ru",
