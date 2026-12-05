@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 
 USER_AGENT = "FISHA-News-Monitor/1.0 (+https://github.com/ubajdullaevdovudbek-sketch/fisha-tiktok-bot)"
 MAX_FEED_BYTES = 3_000_000
-MAX_ITEMS_PER_FEED = 3
+MAX_ITEMS_PER_FEED = 10
 MAX_TEXT = 3500
 
 # These are direct feeds hosted by the named official institution.
