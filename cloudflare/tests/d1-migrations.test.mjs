@@ -11,6 +11,8 @@ const migrationFiles = [
   "0004_photo_album_progress.sql",
   "0005_photo_batch_reconciliation.sql",
   "0006_video_retry_and_dedupe.sql",
+  "0007_news_items.sql",
+  "0008_news_review_delivery.sql",
 ].map((name) => new URL(`../migrations/${name}`, import.meta.url));
 
 async function runSql(db, file) {
@@ -84,6 +86,17 @@ test("ordered migrations on a legacy D1 keep the existing video and add the new 
       source_key: null,
       tiktok_video_id: null,
     });
+
+    const newsColumns = await columnNames(db, "news_items");
+    assert.ok(newsColumns.includes("canonical_url"));
+    assert.ok(newsColumns.includes("category"));
+    assert.ok(newsColumns.includes("media_url"));
+    assert.ok(newsColumns.includes("media_type"));
+    assert.ok(newsColumns.includes("title_original"));
+    assert.ok(newsColumns.includes("body_original"));
+    assert.ok(newsColumns.includes("legal_risk"));
+    assert.ok(newsColumns.includes("status"));
+    assert.ok(newsColumns.includes("review_sent_at"));
 
     const after = await columnNames(db, "videos");
     assert.ok(after.includes("publishing_started_at"));
