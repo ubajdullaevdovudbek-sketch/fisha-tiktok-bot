@@ -614,7 +614,7 @@ async function api(request, env, path) {
     if (isOfficial && (!allowed(sourceUrl) || !allowed(canonical))) return json({ ok: false, error: "Official news source is not in the allowlist" }, 400);
     if (!String(body.title_ru || "").trim()) return json({ ok: false, error: "Russian news title is required" }, 400);
     const risk = ["low", "medium", "high", "critical"].includes(String(body.legal_risk)) ? String(body.legal_risk) : "medium";
-    const reasons = Array.isArray(body.legal_reasons) ? body.legal_reasons.map(x => String(x).slice(0, 300)).slice(0, 6).join("\\n") : "";
+    const reasons = Array.isArray(body.legal_reasons) ? body.legal_reasons.map(x => String(x).slice(0, 300)).slice(0, 6).join("\n") : "";
     const inserted = await env.DB.prepare(
       "INSERT OR IGNORE INTO news_items(canonical_url, source_name, source_url, is_official, source_language, category, title_original, body_original, title_ru, body_ru, title_uz, body_uz, media_url, media_type, published_at, legal_risk, legal_reasons) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).bind(canonicalUrl, sourceName, sourceUrlText, isOfficial ? 1 : 0, sourceLanguage,
