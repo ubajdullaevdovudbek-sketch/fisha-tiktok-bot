@@ -1,6 +1,10 @@
 name: fisha-news-monitor
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/news.yml"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
