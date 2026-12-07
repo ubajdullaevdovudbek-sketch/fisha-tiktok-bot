@@ -13,6 +13,16 @@ video_queue = importlib.import_module("scripts.process_queue")
 
 
 class VideoQueueApiTests(unittest.TestCase):
+    def test_make_caption_adds_personal_collection_category(self):
+        caption = video_queue.make_caption("Описание", "Автор", "reposts")
+        self.assertTrue(caption.startswith("🔁 РЕПОСТЫ"))
+        self.assertIn("Описание", caption)
+        self.assertIn("Автор оригинала: Автор", caption)
+        self.assertIn("Источник: TikTok", caption)
+
+    def test_make_caption_uses_general_category_for_unknown_values(self):
+        caption = video_queue.make_caption("", "", "unknown")
+        self.assertEqual(caption, "📥 TIKTOK\n\nИсточник: TikTok")
     def test_api_rejects_worker_ok_false_response(self):
         response = Mock(status_code=200)
         response.raise_for_status.return_value = None
