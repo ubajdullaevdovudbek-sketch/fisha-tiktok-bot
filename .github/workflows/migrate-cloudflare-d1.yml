@@ -5,10 +5,11 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/migrate-cloudflare-d1.yml"
+      - "cloudflare/migrations/*.sql"
   workflow_dispatch:
     inputs:
       confirm_production_migrations:
-        description: "I confirm applying D1 migrations 0007–0008 to production fisha-tiktok-queue"
+        description: "I confirm applying pending D1 migrations to production fisha-tiktok-queue"
         required: true
         type: boolean
         default: false
@@ -52,15 +53,15 @@ jobs:
           set -euo pipefail
           export CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"
           npx --yes wrangler@4 d1 migrations list fisha-tiktok-queue --remote --config wrangler.toml | tee /tmp/migrations-before.txt
-          for migration in 0007_news_items.sql 0008_news_review_delivery.sql; do
+          for migration in 0009_tiktok_personal_categories.sql; do
             grep -Fq "$migration" /tmp/migrations-before.txt || {
               echo "::error::Expected pending migration missing: $migration"
               exit 1
             }
           done
-          count="$(grep -Ec '000[7-8]_[a-z_]+\.sql' /tmp/migrations-before.txt)"
+          count="$(grep -Ec '0009_tiktok_personal_categories\.sql' /tmp/migrations-before.txt)"
           test "$count" -eq 2 || {
-            echo "::error::Unexpected pending migration set; refusing to apply."
+            echo "::error::Unexpected pending migration set; refusing to apply. Review remote migration history before proceeding."
             exit 1
           }
 
@@ -81,7 +82,7 @@ jobs:
           set -euo pipefail
           export CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"
           npx --yes wrangler@4 d1 migrations list fisha-tiktok-queue --remote --config wrangler.toml | tee /tmp/migrations-after.txt
-          if grep -Eq 'Migrations to be applied:|000[7-8]_[a-z_]+\.sql' /tmp/migrations-after.txt; then
+          if grep -Eq 'Migrations to be applied:|0009_tiktok_personal_categories\.sql' /tmp/migrations-after.txt; then
             echo "::error::Pending migrations remain after apply."
             exit 1
           fi
