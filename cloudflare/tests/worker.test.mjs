@@ -925,7 +925,7 @@ test("TikTok links are deduplicated against existing video IDs without backfilli
           bind(...args) { this.values = args; return this; },
           async run() { return { meta: { changes: 1 } }; },
           async first() {
-            if (sql.startsWith("SELECT id, status FROM videos")) return { id: 12, status: "published" };
+            if (sql.startsWith("SELECT id, status, source_category FROM videos")) return { id: 12, status: "published", source_category: "likes" };
             return null;
           },
         };
