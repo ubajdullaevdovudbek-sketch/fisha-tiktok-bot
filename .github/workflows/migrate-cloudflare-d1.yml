@@ -60,7 +60,7 @@ jobs:
             }
           done
           count="$(grep -Ec '0009_tiktok_personal_categories\.sql' /tmp/migrations-before.txt)"
-          test "$count" -eq 2 || {
+          test "$count" -eq 1 || {
             echo "::error::Unexpected pending migration set; refusing to apply. Review remote migration history before proceeding."
             exit 1
           }
