@@ -1,6 +1,10 @@
 name: deploy-cloudflare
 
 on:
+  workflow_run:
+    workflows: ["migrate-cloudflare-d1"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm_production_deploy:
@@ -15,7 +19,7 @@ permissions:
 jobs:
   deploy:
     # Two independent gates: a repository variable and an explicit manual confirmation.
-    if: github.ref == 'refs/heads/main' && vars.ALLOW_PRODUCTION_DEPLOY == 'true' && inputs.confirm_production_deploy == true
+    if: vars.ALLOW_PRODUCTION_DEPLOY == 'true' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production_deploy == true) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,7 +50,7 @@ jobs:
           set -euo pipefail
           CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"
           export CLOUDFLARE_API_TOKEN
-          SQL="SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name IN ('publishing_started_at','album_next_offset','album_pending_offset','album_total_count','attempt_count','next_attempt_at','source_key','tiktok_video_id')) = 8 AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='audio_jobs') THEN 'SCHEMA_READY' ELSE 'SCHEMA_NOT_READY' END AS release_gate;"
+          SQL="SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name IN ('publishing_started_at','album_next_offset','album_pending_offset','album_total_count','attempt_count','next_attempt_at','source_key','tiktok_video_id','source_category')) = 9 AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='audio_jobs') THEN 'SCHEMA_READY' ELSE 'SCHEMA_NOT_READY' END AS release_gate;"
           OUTPUT="$(npx --yes wrangler@4 d1 execute fisha-tiktok-queue --remote --command "$SQL" 2>&1)"
           printf '%s\\n' "$OUTPUT"
           if ! grep -Eq 'SCHEMA_READY([[:space:]]|$)' <<<"$OUTPUT"; then

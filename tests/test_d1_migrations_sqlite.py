@@ -18,6 +18,7 @@ MIGRATIONS = [
     MIGRATIONS_DIR / "0006_video_retry_and_dedupe.sql",
     MIGRATIONS_DIR / "0007_news_items.sql",
     MIGRATIONS_DIR / "0008_news_review_delivery.sql",
+    MIGRATIONS_DIR / "0009_tiktok_personal_categories.sql",
 ]
 
 
@@ -96,12 +97,12 @@ class D1MigrationSqliteTests(unittest.TestCase):
 
         video = self.db.execute(
             "SELECT id, kind, source_url, status, source_author, source_caption, "
-            "publishing_started_at, album_next_offset, album_pending_offset, album_total_count, attempt_count, next_attempt_at, source_key, tiktok_video_id FROM videos WHERE id=41"
+            "publishing_started_at, album_next_offset, album_pending_offset, album_total_count, attempt_count, next_attempt_at, source_key, tiktok_video_id, source_category FROM videos WHERE id=41"
         ).fetchone()
         self.assertEqual(
             video,
             (41, "tiktok_url", "https://tiktok.test/video/41", "published",
-             "creator", "existing caption", None, 0, None, None, 0, None, None, None),
+             "creator", "existing caption", None, 0, None, None, 0, None, None, None, "general"),
         )
 
         columns = {
@@ -115,6 +116,7 @@ class D1MigrationSqliteTests(unittest.TestCase):
         self.assertIn("next_attempt_at", columns)
         self.assertIn("source_key", columns)
         self.assertIn("tiktok_video_id", columns)
+        self.assertIn("source_category", columns)
 
         audio_table = self.db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='audio_jobs'"

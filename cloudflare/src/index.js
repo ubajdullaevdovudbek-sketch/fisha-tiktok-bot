@@ -122,6 +122,33 @@ function parseTikTokIdentity(input) {
   return { url: parsed.toString(), sourceKey, videoId };
 }
 
+const TIKTOK_CATEGORY_COMMANDS = {
+  rec: "recommendations", recommendations: "recommendations",
+  repost: "reposts", reposts: "reposts",
+  like: "likes", likes: "likes",
+  watched: "watched", viewed: "watched",
+};
+
+const TIKTOK_CATEGORY_LABELS = {
+  recommendations: "✨ РЕКОМЕНДАЦИИ",
+  reposts: "🔁 РЕПОСТЫ",
+  likes: "❤️ ЛАЙКИ",
+  watched: "👁 ПРОСМОТРЕННОЕ",
+  general: "📥 TIKTOK",
+};
+
+function parseTikTokCategoryInput(input) {
+  const value = String(input || "").trim();
+  const match = /^\/(rec|recommendations|repost|reposts|like|likes|watched|viewed)(?:@\w+)?(?:\s+|$)/i.exec(value);
+  if (!match) return { category: "general", text: value, explicit: false };
+  const command = match[1].toLowerCase();
+  return {
+    category: TIKTOK_CATEGORY_COMMANDS[command],
+    text: value.slice(match[0].length).trim(),
+    explicit: true,
+  };
+}
+
 function isRetryableBeforeDelivery(message) {
   return /timeout|timed out|temporar|connection|network|reset|econn|dns|\b429\b|\b5\d\d\b|rate.?limit|remote end closed|incomplete read|socket|try again|\b502\b|\b503\b|\b504\b/i.test(String(message || ""));
 }
@@ -277,8 +304,13 @@ async function handleTelegram(request, env) {
   let durableSideEffectCommitted = false;
 
   try {
-  if (text === "/start") {
-    await reply(env, chatId, "Бот подключён. Пришли ссылку TikTok или видео. Команды: /status, /queue, /audio-queue, /publish, /retry ID, /retry-audio ID");
+  if (text === "/start" || text === "/help") {
+    await reply(env, chatId,
+      "Бот подключён. Пришли ссылку TikTok или видео.\n\n" +
+      "Категории: отправляй команду и ссылку одним сообщением:\n" +
+      "/rec URL — рекомендации\n/repost URL — репосты\n/like URL — лайки\n/watched URL — просмотренное\n\n" +
+      "Обычная ссылка добавляется без категории. Повторно опубликованные ссылки не дублируются.\n" +
+      "Команды очереди: /status, /queue, /audio-queue, /publish, /retry ID, /retry-audio ID");
     return json({ ok: true });
   }
 
@@ -411,27 +443,34 @@ async function handleTelegram(request, env) {
     return json({ ok: true, dispatched: dispatch.dispatched });
   }
 
-  if (text.includes("tiktok.com/")) {
-    const identity = parseTikTokIdentity(text);
+  const categoryInput = parseTikTokCategoryInput(text);
+  const sourceText = categoryInput.text;
+  if (categoryInput.explicit && !sourceText.includes("tiktok.com/")) {
+    await reply(env, chatId, "После команды нужна ссылка TikTok. Например: /rec https://www.tiktok.com/@user/video/123456789");
+    return json({ ok: true });
+  }
+
+  if (sourceText.includes("tiktok.com/")) {
+    const identity = parseTikTokIdentity(sourceText);
     if (!identity) {
       await reply(env, chatId, "Не удалось разобрать ссылку TikTok. Пришли полную ссылку ещё раз.");
       return json({ ok: true });
     }
     const duplicate = await env.DB.prepare(
-      "SELECT id, status FROM videos WHERE source_key=? OR (? IS NOT NULL AND tiktok_video_id=?) OR (? IS NOT NULL AND source_url LIKE ?) ORDER BY CASE status WHEN 'queued' THEN 0 WHEN 'processing' THEN 1 WHEN 'published' THEN 2 ELSE 3 END, id DESC LIMIT 1"
+      "SELECT id, status, source_category FROM videos WHERE source_key=? OR (? IS NOT NULL AND tiktok_video_id=?) OR (? IS NOT NULL AND source_url LIKE ?) ORDER BY CASE status WHEN 'queued' THEN 0 WHEN 'processing' THEN 1 WHEN 'published' THEN 2 ELSE 3 END, id DESC LIMIT 1"
     ).bind(identity.sourceKey, identity.videoId, identity.videoId, identity.videoId,
       identity.videoId ? `%/video/${identity.videoId}%` : null).first();
     if (duplicate) {
       durableSideEffectCommitted = true;
-      await reply(env, chatId, `Эта ссылка уже есть в системе: задание #${duplicate.id} (статус: ${duplicate.status}). Повторно не добавляю.`);
+      await reply(env, chatId, `Эта ссылка уже есть в системе: задание #${duplicate.id} (статус: ${duplicate.status}, категория: ${TIKTOK_CATEGORY_LABELS[duplicate.source_category] || TIKTOK_CATEGORY_LABELS.general}). Повторно не добавляю.`);
       return json({ ok: true, duplicate: true, id: duplicate.id });
     }
     const inserted = await env.DB.prepare(
-      "INSERT OR IGNORE INTO videos(kind, source_url, source_key, tiktok_video_id) VALUES('tiktok_url', ?, ?, ?)"
-    ).bind(identity.url, identity.sourceKey, identity.videoId).run();
+      "INSERT OR IGNORE INTO videos(kind, source_url, source_key, tiktok_video_id, source_category) VALUES('tiktok_url', ?, ?, ?, ?)"
+    ).bind(identity.url, identity.sourceKey, identity.videoId, categoryInput.category).run();
     if (!inserted.meta?.changes) {
       const existing = await env.DB.prepare(
-        "SELECT id, status FROM videos WHERE source_key=? LIMIT 1"
+        "SELECT id, status, source_category FROM videos WHERE source_key=? LIMIT 1"
       ).bind(identity.sourceKey).first();
       durableSideEffectCommitted = true;
       await reply(env, chatId, existing
@@ -445,8 +484,9 @@ async function handleTelegram(request, env) {
       inline_keyboard: [[{ text: "Опубликовать сейчас", callback_data: `publish:${jobId}` }]],
     } : null;
     const dispatch = await dispatchPublisher(env);
+    const categoryLabel = TIKTOK_CATEGORY_LABELS[categoryInput.category] || TIKTOK_CATEGORY_LABELS.general;
     const statusText = dispatch.dispatched
-      ? "Ссылка принята. Запросил немедленный запуск обработчика; обычно это быстрее пяти минут, но старт GitHub Actions и загрузка TikTok зависят от внешних сервисов."
+      ? `Ссылка принята в категорию «${categoryLabel}». Запросил немедленный запуск обработчика; скорость зависит от GitHub Actions и TikTok.`
       : dispatch.reason === "token_missing"
         ? "Ссылка принята и поставлена в очередь. Её подхватит обработчик по расписанию; для немедленного запуска нужен Worker secret GITHUB_ACTIONS_TOKEN."
         : "Ссылка принята и поставлена в очередь. Не удалось запросить внеплановый запуск; её подхватит плановый обработчик.";

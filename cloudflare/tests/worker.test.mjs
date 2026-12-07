@@ -103,6 +103,62 @@ test("duplicate Telegram webhook updates are acknowledged without repeating side
   assert.equal(cleanupCount, 0);
 });
 
+test("TikTok category commands enqueue links with a separate source category", async () => {
+  const originalFetch = globalThis.fetch;
+  let insertSql = "";
+  let insertValues = [];
+  const env = {
+    TELEGRAM_WEBHOOK_SECRET: "webhook-secret",
+    OWNER_ID: "100",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) { this.values = args; return this; },
+          async run() {
+            if (sql.startsWith("INSERT OR IGNORE INTO webhook_updates")) return { meta: { changes: 1 } };
+            if (sql.startsWith("DELETE FROM webhook_updates")) return { meta: { changes: 1 } };
+            if (sql.startsWith("INSERT OR IGNORE INTO videos")) {
+              insertSql = sql;
+              insertValues = this.values;
+              return { meta: { changes: 1, last_row_id: 91 } };
+            }
+            return { meta: { changes: 1 } };
+          },
+          async first() { return null; },
+        };
+      },
+    },
+  };
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, result: {} }), {
+    status: 200, headers: { "content-type": "application/json" },
+  });
+  try {
+    const response = await worker.fetch(
+      new Request("https://example.test/telegram/webhook", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": "webhook-secret",
+        },
+        body: JSON.stringify({
+          update_id: 991,
+          message: {
+            chat: { id: 100 },
+            from: { id: 100 },
+            text: "/rec https://www.tiktok.com/@creator/video/123456789",
+          },
+        }),
+      }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.match(insertSql, /source_category/);
+    assert.equal(insertValues[3], "recommendations");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("completion endpoint rejects invalid IDs and reports missing processing jobs", async () => {
   let writes = 0;
   const env = {
@@ -869,7 +925,7 @@ test("TikTok links are deduplicated against existing video IDs without backfilli
           bind(...args) { this.values = args; return this; },
           async run() { return { meta: { changes: 1 } }; },
           async first() {
-            if (sql.startsWith("SELECT id, status FROM videos")) return { id: 12, status: "published" };
+            if (sql.startsWith("SELECT id, status, source_category FROM videos")) return { id: 12, status: "published", source_category: "likes" };
             return null;
           },
         };
