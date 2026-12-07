@@ -13,6 +13,7 @@ const migrationFiles = [
   "0006_video_retry_and_dedupe.sql",
   "0007_news_items.sql",
   "0008_news_review_delivery.sql",
+  "0009_tiktok_personal_categories.sql",
 ].map((name) => new URL(`../migrations/${name}`, import.meta.url));
 
 async function runSql(db, file) {
@@ -67,7 +68,7 @@ test("ordered migrations on a legacy D1 keep the existing video and add the new 
     const video = await db
       .prepare(
         "SELECT id, kind, source_url, status, source_author, source_caption, " +
-          "publishing_started_at, album_next_offset, album_pending_offset, album_total_count, attempt_count, next_attempt_at, source_key, tiktok_video_id FROM videos WHERE id=41"
+          "publishing_started_at, album_next_offset, album_pending_offset, album_total_count, attempt_count, next_attempt_at, source_key, tiktok_video_id, source_category FROM videos WHERE id=41"
       )
       .first();
     assert.deepEqual(video, {
@@ -85,6 +86,7 @@ test("ordered migrations on a legacy D1 keep the existing video and add the new 
       next_attempt_at: null,
       source_key: null,
       tiktok_video_id: null,
+      source_category: "general",
     });
 
     const newsColumns = await columnNames(db, "news_items");
@@ -107,6 +109,7 @@ test("ordered migrations on a legacy D1 keep the existing video and add the new 
     assert.ok(after.includes("next_attempt_at"));
     assert.ok(after.includes("source_key"));
     assert.ok(after.includes("tiktok_video_id"));
+    assert.ok(after.includes("source_category"));
     assert.equal((await columnNames(db, "audio_jobs")).length, 12);
 
     const { results: indexes } = await db.prepare("PRAGMA index_list(audio_jobs)").all();
@@ -137,6 +140,10 @@ test("migrated legacy D1 enforces UNIQUE and CHECK constraints", async () => {
     await assert.rejects(
       db.prepare("INSERT INTO audio_jobs(video_id, kind) VALUES(41, 'bogus')").run(),
       /CHECK|UNIQUE/i
+    );
+    await assert.rejects(
+      db.prepare("INSERT INTO videos(kind, source_url, status, source_category) VALUES('tiktok_url', 'x', 'queued', 'private')").run(),
+      /CHECK/i
     );
   } finally {
     await mf.dispose();
