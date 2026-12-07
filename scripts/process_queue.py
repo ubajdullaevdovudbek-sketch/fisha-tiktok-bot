@@ -87,8 +87,18 @@ def download_tiktok(url: str, folder: Path):
         return path, info
 
 
-def make_caption(caption: str, author: str) -> str:
-    parts = []
+CATEGORY_LABELS = {
+    "recommendations": "✨ РЕКОМЕНДАЦИИ",
+    "reposts": "🔁 РЕПОСТЫ",
+    "likes": "❤️ ЛАЙКИ",
+    "watched": "👁 ПРОСМОТРЕННОЕ",
+    "general": "📥 TIKTOK",
+}
+
+
+def make_caption(caption: str, author: str, category: str = "general") -> str:
+    label = CATEGORY_LABELS.get(str(category or "general"), CATEGORY_LABELS["general"])
+    parts = [label]
     if caption.strip():
         parts.append(caption.strip())
     if author.strip():
@@ -209,6 +219,7 @@ def process_one() -> bool:
             folder = Path(tmp)
             author = str(job.get("source_author") or "")
             caption = str(job.get("source_caption") or "")
+            category = str(job.get("source_category") or "general")
 
             delivery_started = False
             audio_task = None
@@ -238,7 +249,7 @@ def process_one() -> bool:
                     saved_offset = int(job.get("album_next_offset") or 0)
                     publish_photos(
                         photos,
-                        make_caption(caption, author),
+                        make_caption(caption, author, category),
                         before_send=mark_delivery_started,
                         start_offset=saved_offset,
                         before_batch=lambda offset, total: api(
@@ -260,7 +271,7 @@ def process_one() -> bool:
                     path, metadata = download_tiktok(resolved_url, folder)
                     author = str(metadata.get("uploader") or metadata.get("creator") or author)
                     caption = caption or str(metadata.get("description") or metadata.get("title") or "")
-                    final_caption = make_caption(caption, author)
+                    final_caption = make_caption(caption, author, category)
                     publish(path, final_caption, before_send=mark_delivery_started)
                     audio_source_path = path
                     print(f"Published video #{job_id}")
