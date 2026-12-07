@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS videos (
   next_attempt_at TEXT,
   source_key TEXT,
   tiktok_video_id TEXT,
+  source_category TEXT NOT NULL DEFAULT 'general'
+    CHECK (source_category IN ('general', 'recommendations', 'reposts', 'likes', 'watched')),
 
   published_at TEXT,
   published_local_date TEXT,
@@ -29,6 +31,7 @@ CREATE INDEX IF NOT EXISTS idx_videos_published_day ON videos(status, published_
 CREATE INDEX IF NOT EXISTS idx_videos_retry_queue ON videos(status, next_attempt_at, id);
 CREATE INDEX IF NOT EXISTS idx_videos_tiktok_video_id ON videos(tiktok_video_id) WHERE tiktok_video_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_videos_source_key_unique ON videos(source_key) WHERE source_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_videos_source_category_status ON videos(source_category, status, id);
 
 
 -- Prevent duplicate queue entries when Telegram retries webhook updates.
